@@ -1,4 +1,3 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -17,8 +16,6 @@ import { AppProvider } from "@/context/AppContext";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 
 SplashScreen.preventAutoHideAsync();
-
-const queryClient = new QueryClient();
 
 /** Light header used by every pushed screen */
 const HEADER = {
@@ -64,21 +61,19 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <AuthProvider>
-            <AppProvider>
-              <GestureHandlerRootView>
-                <KeyboardProvider>
-                  <StatusBar style="dark" />
-                  <View style={{ flex: 1 }}>
-                    <RootLayoutNav />
-                    {splashDone ? null : <AnimatedSplash onDone={hideSplash} />}
-                  </View>
-                </KeyboardProvider>
-              </GestureHandlerRootView>
-            </AppProvider>
-          </AuthProvider>
-        </QueryClientProvider>
+        <AuthProvider>
+          <AppProvider>
+            <GestureHandlerRootView>
+              <KeyboardProvider>
+                <StatusBar style="dark" />
+                <View style={{ flex: 1 }}>
+                  <RootLayoutNav />
+                  {splashDone ? null : <AnimatedSplash onDone={hideSplash} />}
+                </View>
+              </KeyboardProvider>
+            </GestureHandlerRootView>
+          </AppProvider>
+        </AuthProvider>
       </ErrorBoundary>
     </SafeAreaProvider>
   );

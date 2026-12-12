@@ -1,6 +1,6 @@
 # Delivery updates – 11 November 2026
 
-Implemented in Fuel Depot v2 (`artifacts/fuel-depot-v2`). The original v1 app is unchanged.
+Implemented in Fuel Depot v2 (now standalone at `F:\Fuel-Depot-v2`). The original v1 app is unchanged.
 
 - Orders must contain 100–400 litres. Each delivery unit holds 400 litres. Presets are 100, 200, 300 and 400 litres, with 50-litre stepper buttons and manual entry.
 - Five grades: Automotive Diesel Oil (ADO), Ultra Low Sulphur Diesel (ULSD), Petrol 87, Petrol 90 and Petrol 93. The original `Diesel` storage key still represents ADO, preserving saved prices, inventory and orders.

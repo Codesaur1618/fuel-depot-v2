@@ -2,13 +2,13 @@
 
 The redesigned phone app for The Fuel Depot Ltd, for Android and iPhone. Four roles share one app: customer, operator, admin and driver.
 
-The original version is still in `artifacts/fuel-depot`. The two versions have separate names and settings, so both can sit on the same phone.
+This folder (`F:\Fuel-Depot-v2`) is a standalone project with its own git repo. The original version is still in `F:\Fuel-Depot-main\artifacts\fuel-depot`. The two versions have separate names and settings, so both can sit on the same phone.
 
 Delivery orders now use 100–400 litres, five fuel grades, weekday delivery windows and an optional secondary contact. See [DELIVERY-UPDATES.md](DELIVERY-UPDATES.md) for pricing sources, stock setup, Amber Pay status and regression test commands.
 
 ## Install
 
-From the repo root, with pnpm 9 so the install matches the lockfile:
+From this folder, with pnpm 9 so the install matches the lockfile:
 
 ```bash
 npx pnpm@9.15.9 install
@@ -19,10 +19,10 @@ If you move the project to another drive, run the install again. The package lin
 ## Open it on your phone
 
 1. Install **Expo Go** from the Play Store or the App Store.
-2. From the repo root, start the app:
+2. From this folder, start the app:
 
    ```bash
-   pnpm --filter @workspace/fuel-depot-v2 run phone
+   npx pnpm@9.15.9 run phone
    ```
 
    This goes through a tunnel, so it works even when the phone and computer are on different networks. If both are on the same Wi-Fi, `run dev` is faster.
@@ -41,27 +41,23 @@ On the sign-in screen, tap a role to enter:
 
 ## Keep it online on a Raspberry Pi
 
-`RASPBERRY-PI.md` at the repo root sets up a Pi that serves this app to Expo Go all day at one fixed `https://` address.
+`F:\Fuel-Depot-main\RASPBERRY-PI.md` sets up a Pi that serves the app to Expo Go all day at one fixed `https://` address. It was written for the old monorepo layout: `scripts/build.js` still looks for the monorepo's `pnpm-workspace.yaml`, so `run build` does not work from this standalone folder yet.
 
 ## Build an installable app
 
 Builds run on Expo's cloud service (EAS), so you need a free Expo account. You do not need Android Studio or a Mac.
 
-This folder is not a git repo, so tell EAS where the project starts. In PowerShell:
+This folder is a git repo, so EAS can upload it directly and skips anything `.gitignore` lists. In PowerShell:
 
 ```powershell
 npm install -g eas-cli
 eas login
-cd E:\Fuel-Depot-main\artifacts\fuel-depot-v2
-$env:EAS_NO_VCS = "1"
-$env:EAS_PROJECT_ROOT = "E:\Fuel-Depot-main"
+cd F:\Fuel-Depot-v2
 eas init          # links this app to your Expo account, once
 ```
 
-The two `$env:` lines last until you close that PowerShell window. Set them again in a new window. `.easignore` at the repo root keeps secrets, business papers and raw artwork out of the upload.
-
-- **Android test file (APK):** `pnpm --filter @workspace/fuel-depot-v2 run build:apk`. EAS gives a link. Open it on an Android phone to install.
-- **Store builds:** `pnpm --filter @workspace/fuel-depot-v2 run build:store`. This makes a Play Store bundle and an iPhone build. Google Play needs the company account; see `The-Fuel-Depot-Google-Play-DUNS-Jamaica.pdf`. The iPhone build needs an Apple Developer account.
+- **Android test file (APK):** `npx pnpm@9.15.9 run build:apk`. EAS gives a link. Open it on an Android phone to install.
+- **Store builds:** `npx pnpm@9.15.9 run build:store`. This makes a Play Store bundle and an iPhone build. Google Play needs the company account; see `F:\Fuel-Depot-main\The-Fuel-Depot-Google-Play-DUNS-Jamaica.pdf`. The iPhone build needs an Apple Developer account.
 
 `eas.json` pins pnpm 9 so cloud builds install exactly what this machine does.
 
@@ -70,11 +66,12 @@ The two `$env:` lines last until you close that PowerShell window. Set them agai
 ## Check before building
 
 ```bash
-pnpm --filter @workspace/fuel-depot-v2 run typecheck
-pnpm --filter @workspace/fuel-depot-v2 run check:native
+npx pnpm@9.15.9 test
+npx pnpm@9.15.9 run typecheck
+npx pnpm@9.15.9 run check:native
 ```
 
-The second command compiles the Android and iPhone bundles without a phone. It writes to `dist-native`, which git ignores.
+The last command compiles the Android and iPhone bundles without a phone. It writes to `dist-native`, which git ignores.
 
 For a quick look in a browser at phone size, `run web` opens http://localhost:8082. The phone is the real target.
 
