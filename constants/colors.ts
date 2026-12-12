@@ -66,14 +66,15 @@ export default Colors;
 
 /**
  * One colour per fuel grade, used for the grade's dot, tank fill and price tile.
- * Each one reads as text on white. Diesel grades are dark, petrol grades get warmer with octane.
+ * Each one reads as text on white. Diesel grades are dark; petrol runs green, gold, then plum.
+ * 93 is plum, not red, so it never looks like an error or a low-stock warning (both use `error`).
  */
 export const FuelColors = {
   Diesel: { solid: "#2F3A2A", tint: "#E4E8E0", short: "ADO" },
   ULSD: { solid: "#1F5FA6", tint: "#DFE9F5", short: "ULSD" },
   "Petrol 87": { solid: "#3F7A24", tint: "#E3EED8", short: "87" },
   "Petrol 90": { solid: "#9A6A00", tint: "#FBEFD0", short: "90" },
-  "Petrol 93": { solid: "#A8281E", tint: "#F8E1DE", short: "93" },
+  "Petrol 93": { solid: "#7A2E6E", tint: "#F3E3EF", short: "93" },
 } as const;
 
 /** Spacing, corner and shadow scale, so screens line up with each other */

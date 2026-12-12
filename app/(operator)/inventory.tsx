@@ -15,8 +15,6 @@ const OP_ACCENT = Colors.operator;
 function formatNum(n: number) { return n.toLocaleString("en-JM", { maximumFractionDigits: 0 }); }
 function formatCurrency(n: number) { return `JMD ${n.toLocaleString("en-JM", { minimumFractionDigits: 2 })}`; }
 
-const FUEL_COLORS: Record<FuelType, string> = { ULSD: "#8656b5", "Petrol 93": "#ab6730", Diesel: Colors.operator, "Petrol 87": Colors.primary, "Petrol 90": Colors.accent };
-
 function StockBar({ current, max, low }: { current: number; max: number; low: number }) {
   const pct = Math.min(1, current / max);
   const isLow = current <= low;

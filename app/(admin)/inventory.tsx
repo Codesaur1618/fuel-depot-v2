@@ -26,22 +26,6 @@ function formatCurrency(n: number) {
   return `JMD ${n.toLocaleString("en-JM", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-const FUEL_COLORS: Record<FuelType, string> = {
-  Diesel: Colors.info,
-  ULSD: "#8656b5",
-  "Petrol 93": "#ab6730",
-  "Petrol 87": Colors.primary,
-  "Petrol 90": Colors.accent,
-};
-
-const FUEL_ICONS: Record<FuelType, string> = {
-  Diesel: "droplet",
-  ULSD: "droplet",
-  "Petrol 93": "zap",
-  "Petrol 87": "zap",
-  "Petrol 90": "zap",
-};
-
 function StockBar({ current, max, low }: { current: number; max: number; low: number }) {
   const pct = Math.min(1, current / max);
   const isLow = current <= low;
