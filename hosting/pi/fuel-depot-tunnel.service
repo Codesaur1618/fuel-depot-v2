@@ -1,0 +1,19 @@
+# Public demo link through a free Cloudflare quick tunnel (no account or domain needed).
+# The link is printed in the log; see it with:
+#   journalctl -u fuel-depot-tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+# It changes each time the tunnel restarts.
+[Unit]
+Description=Fuel Depot demo tunnel
+After=network-online.target caddy.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --url http://localhost:8080
+Restart=always
+RestartSec=10
+DynamicUser=yes
+StateDirectory=fuel-depot-tunnel
+Environment=HOME=/var/lib/fuel-depot-tunnel
+
+[Install]
+WantedBy=multi-user.target

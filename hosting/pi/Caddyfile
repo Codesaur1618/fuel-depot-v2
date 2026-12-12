@@ -1,0 +1,16 @@
+# Fuel Depot demo: serves the web build on port 8080.
+# Installed to /etc/caddy/Caddyfile by pi-setup.sh.
+:8080 {
+	root * /var/www/fuel-depot
+	encode gzip
+
+	# Built files never change name, so phones can keep them; the page itself always rechecks
+	@built path /_expo/* /assets/*
+	header @built Cache-Control "public, max-age=31536000, immutable"
+	@page not path /_expo/* /assets/*
+	header @page Cache-Control "no-cache"
+
+	# Any app link such as /orders opens the app, which then shows the right screen
+	try_files {path} /index.html
+	file_server
+}
