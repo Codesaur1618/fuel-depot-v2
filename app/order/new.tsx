@@ -1,42 +1,34 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { OrderPlaced } from "@/components/motion/OrderPlaced";
-import { RollingNumber } from "@/components/motion/RollingNumber";
-import { RouteMap } from "@/components/route/RouteMap";
 import { FuelChip } from "@/components/ui/FuelTag";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
-import { ProgressCells } from "@/components/ui/ProgressCells";
-import { TankGauge } from "@/components/ui/TankGauge";
-import Colors, { FuelColors, Radius, Shadow } from "@/constants/colors";
+import Colors, { FuelColors, Radius } from "@/constants/colors";
 import {
   JAMAICA_PARISHES,
   TIME_WINDOWS,
-  deliveryPoint,
-  durationText,
   feeForParish,
   parishFromAddress,
   requestedWindowText,
-  roadEstimate,
 } from "@/constants/jamaica";
-import { display, Fonts, litres, money } from "@/constants/type";
+import { Fonts, litres, money } from "@/constants/type";
 import { FuelType, TimeWindow, useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
 
 import { FUEL_LABELS, MAX_ORDER_LITRES, MIN_ORDER_LITRES, deliveryDates, quantityError, scheduleError, secondaryContactError } from "@/constants/delivery";
 
 const FUELS: { type: FuelType; note: string }[] = [
-  { type: "Diesel", note: "Generators, trucks and heavy equipment" },
-  { type: "ULSD", note: "Ultra low sulphur diesel engines" },
-  { type: "Petrol 87", note: "Most cars and small engines" },
-  { type: "Petrol 90", note: "Higher octane, for engines that need it" },
-  { type: "Petrol 93", note: "Premium engines requiring 93 octane" },
+  { type: "Diesel", note: "Trucks, generators, equipment" },
+  { type: "ULSD", note: "Newer diesel engines" },
+  { type: "Petrol 87", note: "Most cars" },
+  { type: "Petrol 90", note: "Higher octane" },
+  { type: "Petrol 93", note: "Premium" },
 ];
-const STEP_NAMES = ["fuel and amount", "where and when", "check and place"];
+const STEP_TITLES = ["Fuel", "Delivery", "Review"];
 const STEP_LITRES = 50;
 const PRESETS = [100, 200, 300, 400];
 
@@ -90,10 +82,6 @@ export default function NewOrderScreen() {
   const [notes, setNotes] = useState(source?.notes ?? user?.buyerPreferences?.notes ?? "");
   const [secondaryContactPhone, setSecondaryContactPhone] = useState(source?.secondaryContactPhone ?? "");
   const [error, setError] = useState("");
-  const [placedId, setPlacedId] = useState<string | null>(null);
-  const openPlaced = useCallback(() => {
-    if (placedId) router.replace(`/order/${placedId}`);
-  }, [placedId]);
 
   if (!user || user.role !== "customer") return <Redirect href="/login" />;
 
@@ -111,12 +99,6 @@ export default function NewOrderScreen() {
   const parishMismatch = !!parish && !!addressParish && addressParish !== parish;
   const dayInfo = days.find((d) => d.iso === day) ?? days[0];
   const whenText = requestedWindowText(day, slot);
-  const tripTo = deliveryPoint({
-    deliveryLat: placeMode === "saved" ? saved?.lat : undefined,
-    deliveryLng: placeMode === "saved" ? saved?.lng : undefined,
-    parish,
-  });
-  const trip = roadEstimate(tripTo);
 
   const go = (next: Step) => {
     setError("");
@@ -187,7 +169,7 @@ export default function NewOrderScreen() {
       return;
     }
     if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setPlacedId(result.orderId);
+    router.replace(`/order/${result.orderId}`);
   };
 
   const bottomPad = Platform.OS === "web" ? 20 : Math.max(insets.bottom, 14);
@@ -201,9 +183,8 @@ export default function NewOrderScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.stepRow}>
-          <ProgressCells labels={STEP_NAMES} current={step - 1} compact quiet />
           <Text style={styles.stepText}>
-            Step {step} of 3: {STEP_NAMES[step - 1]}
+            Step {step} of 3 · {STEP_TITLES[step - 1]}
           </Text>
           {step > 1 ? (
             <Pressable onPress={() => go((step - 1) as Step)} hitSlop={12} accessibilityRole="button">
@@ -214,102 +195,65 @@ export default function NewOrderScreen() {
 
         {step === 1 ? (
           <>
-            <Text style={styles.h1}>What fuel do you need?</Text>
-            <View style={styles.stack}>
-              {FUELS.map((f) => {
+            <View style={styles.group}>
+              {FUELS.map((f, i) => {
                 const on = f.type === fuel;
-                const c = FuelColors[f.type];
+                const price = fuelPrices[f.type];
                 return (
                   <Pressable
                     key={f.type}
                     onPress={() => setFuel(f.type)}
-                    style={[styles.option, on && { ...styles.optionOn, borderColor: c.solid, backgroundColor: c.tint }]}
+                    style={({ pressed }) => [styles.row, i > 0 && styles.rowLine, pressed && { backgroundColor: Colors.surface }]}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
                   >
-                    <FuelChip fuel={f.type} size={40} />
+                    <FuelChip fuel={f.type} size={32} />
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.optionTitle}>{FUEL_LABELS[f.type]}</Text>
-                      <Text style={styles.small}>{f.note}</Text>
+                      <Text style={styles.small}>
+                        {price > 0 ? `JMD ${price.toFixed(2)} / L` : "Call for price"} · {f.note}
+                      </Text>
                     </View>
-                    <View style={{ alignItems: "flex-end" }}>
-                      {fuelPrices[f.type] > 0 ? (
-                        <>
-                          <Text style={[display(20), { color: on ? c.solid : Colors.text }]}>{fuelPrices[f.type].toFixed(2)}</Text>
-                          <Text style={styles.tiny}>JMD per litre</Text>
-                        </>
-                      ) : (
-                        <Text style={[styles.tiny, { fontFamily: Fonts.semibold, color: c.solid, textAlign: "right" }]}>
-                          Not on sale yet{"\n"}call for price
-                        </Text>
-                      )}
-                    </View>
+                    {on ? <Feather name="check" size={22} color={Colors.primary} /> : <View style={{ width: 22 }} />}
                   </Pressable>
                 );
               })}
             </View>
 
             <View style={styles.sectionHead}>
-              <Text style={styles.h2}>How many litres?</Text>
-              <Text style={styles.small}>100–400 litres</Text>
+              <Text style={styles.h2}>Litres</Text>
+              <Text style={styles.small}>100 to 400</Text>
             </View>
-            <View style={[styles.tankCard, Shadow.card]}>
-            <TankGauge
-              litres={Math.min(qty, MAX_ORDER_LITRES)}
-              capacity={MAX_ORDER_LITRES}
-              color={FuelColors[fuel].solid}
-              tint={FuelColors[fuel].tint}
-              marks={PRESETS}
-            />
-            <View style={{ flex: 1, minWidth: 0, gap: 12, alignItems: "center" }}>
-              <View style={styles.qtyBox}>
-                <TextInput
-                  value={qtyFocused ? qtyText : litres(qty)}
-                  onChangeText={(t) => setQtyText(t.replace(/[^0-9]/g, ""))}
-                  onFocus={() => setQtyFocused(true)}
-                  onBlur={() => setQtyFocused(false)}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  selectTextOnFocus
-                  style={[display(48), styles.qtyInput, !qtyFocused && styles.qtyHidden]}
-                  accessibilityLabel="Litres"
-                />
-                {qtyFocused ? null : (
-                  <View style={[styles.qtyRoll, { pointerEvents: "none" }]}>
-                    <RollingNumber
-                      value={litres(qty)}
-                      textStyle={{ ...display(48), color: FuelColors[fuel].solid }}
-                      lineHeight={52}
-                    />
-                  </View>
-                )}
-              </View>
-              <Text style={[styles.tiny, { marginTop: -8 }]}>litres, tap to type</Text>
-              <View style={styles.stepper}>
-                <Pressable
-                  onPress={() => setQtyText(String(Math.max(minLitres, qty - STEP_LITRES)))}
-                  disabled={qty <= minLitres}
-                  style={[styles.stepBtn, qty <= minLitres && { opacity: 0.35 }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${STEP_LITRES} litres less`}
-                >
-                  <Feather name="minus" size={22} color={Colors.text} />
-                </Pressable>
-                <Text style={styles.stepNote}>{STEP_LITRES} L</Text>
-                <Pressable
-                  onPress={() => setQtyText(String(Math.min(MAX_ORDER_LITRES, qty + STEP_LITRES)))}
-                  disabled={qty >= MAX_ORDER_LITRES}
-                  style={[styles.stepBtn, qty >= MAX_ORDER_LITRES && { opacity: 0.35 }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${STEP_LITRES} litres more`}
-                >
-                  <Feather name="plus" size={22} color={Colors.text} />
-                </Pressable>
-              </View>
-              <Text style={[styles.small, { textAlign: "center" }]}>
-                {qty >= MAX_ORDER_LITRES ? "A full delivery unit" : `${Math.round((Math.min(qty, MAX_ORDER_LITRES) / MAX_ORDER_LITRES) * 100)}% of one 400 L unit`}
-              </Text>
-            </View>
+            <View style={styles.qtyRow}>
+              <Pressable
+                onPress={() => setQtyText(String(Math.max(minLitres, qty - STEP_LITRES)))}
+                disabled={qty <= minLitres}
+                style={[styles.stepBtn, qty <= minLitres && { opacity: 0.35 }]}
+                accessibilityRole="button"
+                accessibilityLabel={`${STEP_LITRES} litres less`}
+              >
+                <Feather name="minus" size={22} color={Colors.text} />
+              </Pressable>
+              <TextInput
+                value={qtyFocused ? qtyText : litres(qty)}
+                onChangeText={(t) => setQtyText(t.replace(/[^0-9]/g, ""))}
+                onFocus={() => setQtyFocused(true)}
+                onBlur={() => setQtyFocused(false)}
+                keyboardType="number-pad"
+                maxLength={6}
+                selectTextOnFocus
+                style={styles.qtyInput}
+                accessibilityLabel="Litres"
+              />
+              <Pressable
+                onPress={() => setQtyText(String(Math.min(MAX_ORDER_LITRES, qty + STEP_LITRES)))}
+                disabled={qty >= MAX_ORDER_LITRES}
+                style={[styles.stepBtn, qty >= MAX_ORDER_LITRES && { opacity: 0.35 }]}
+                accessibilityRole="button"
+                accessibilityLabel={`${STEP_LITRES} litres more`}
+              >
+                <Feather name="plus" size={22} color={Colors.text} />
+              </Pressable>
             </View>
             <View style={styles.chipRow}>
               {PRESETS.filter((n) => n >= minLitres).map((n) => {
@@ -322,28 +266,27 @@ export default function NewOrderScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: on }}
                   >
-                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{litres(n)}</Text>
+                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{litres(n)} L</Text>
                   </Pressable>
                 );
               })}
             </View>
-            <Text style={[styles.small, { marginTop: 12, paddingHorizontal: 4 }]}>
-              {available > 0
-                ? `${litres(available)} litres of ${fuel === "Diesel" ? "ADO" : fuel} ready at the depot today.`
-                : `${fuel === "Diesel" ? "ADO" : fuel} is out of stock at the depot right now.`}
-            </Text>
+            {available < MAX_ORDER_LITRES ? (
+              <Text style={[styles.warn, { marginTop: 12 }]}>
+                {available > 0 ? `Only ${litres(available)} L in stock` : "Out of stock"}
+              </Text>
+            ) : null}
           </>
         ) : null}
 
         {step === 2 ? (
           <>
-            <Text style={styles.h1}>Where and when?</Text>
             <Text style={styles.h2}>Deliver to</Text>
             {saved ? (
-              <View style={styles.stack}>
+              <View style={styles.group}>
                 <Pressable
                   onPress={() => pickPlace("saved")}
-                  style={[styles.option, placeMode === "saved" && styles.optionOn]}
+                  style={styles.row}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: placeMode === "saved" }}
                 >
@@ -355,14 +298,13 @@ export default function NewOrderScreen() {
                 </Pressable>
                 <Pressable
                   onPress={() => pickPlace("other")}
-                  style={[styles.option, placeMode === "other" && styles.optionOn]}
+                  style={[styles.row, styles.rowLine]}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: placeMode === "other" }}
                 >
                   <Radio on={placeMode === "other"} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.optionTitle}>{saved ? "Somewhere else" : "Delivery address"}</Text>
-                    <Text style={styles.small}>Street, district, landmarks</Text>
                   </View>
                 </Pressable>
               </View>
@@ -419,21 +361,11 @@ export default function NewOrderScreen() {
             ) : null}
             {parishMismatch ? (
               <Text style={styles.warn}>
-                The address mentions {addressParish}, but the parish says {parish}. Check which is right.
+                Address says {addressParish}, parish says {parish}.
               </Text>
             ) : null}
 
-            {parish ? (
-              <View style={{ marginTop: 16 }}>
-                <RouteMap
-                  to={tripTo}
-                  toLabel={placeMode === "saved" && saved?.label ? saved.label : parish}
-                  caption={`About ${trip.km} km from our Kingston depot, roughly ${durationText(trip.minutes)} on the road. Delivery to ${parish} is JMD ${litres(deliveryFee)}.`}
-                />
-              </View>
-            ) : null}
-
-            <Text style={[styles.h2, { marginTop: 24 }]}>Day (Monday–Friday)</Text>
+            <Text style={[styles.h2, { marginTop: 24 }]}>Day</Text>
             <View style={styles.dayRow}>
               {days.map((d) => {
                 const on = d.iso === day;
@@ -472,16 +404,16 @@ export default function NewOrderScreen() {
               })}
             </View>
 
-            <Text style={[styles.label, { marginTop: 24 }]}>Secondary contact phone (optional)</Text>
+            <Text style={[styles.label, { marginTop: 24 }]}>Other contact phone (optional)</Text>
             <TextInput style={styles.input} value={secondaryContactPhone} onChangeText={setSecondaryContactPhone}
-              keyboardType="phone-pad" placeholder="Alternate person to call about delivery"
+              keyboardType="phone-pad" placeholder="Another number for the driver"
               placeholderTextColor={Colors.textMuted} accessibilityLabel="Secondary contact phone" />
-            <Text style={[styles.label, { marginTop: 24 }]}>Notes for the driver (optional)</Text>
+            <Text style={[styles.label, { marginTop: 24 }]}>Note for the driver (optional)</Text>
             <TextInput
               style={[styles.input, styles.notes]}
               value={notes}
               onChangeText={setNotes}
-              placeholder="Gate code, where the tank is, who to ask for"
+              placeholder="Gate code, tank location"
               placeholderTextColor={Colors.textMuted}
               multiline
               accessibilityLabel="Notes for the driver"
@@ -491,7 +423,7 @@ export default function NewOrderScreen() {
 
         {step === 3 ? (
           <>
-            <Text style={styles.h1}>Check your order</Text>
+            <Text style={styles.h2}>Cost</Text>
             <View style={styles.card}>
               <View style={styles.costRow}>
                 <View style={{ flex: 1 }}>
@@ -517,8 +449,8 @@ export default function NewOrderScreen() {
               ) : null}
               <View style={styles.hr} />
               <View style={[styles.costRow, { alignItems: "baseline" }]}>
-                <Text style={[styles.h2, { flex: 1 }]}>Total</Text>
-                <Text style={[display(24), { color: Colors.text }]}>JMD {money(total)}</Text>
+                <Text style={[styles.optionTitle, { flex: 1 }]}>Total</Text>
+                <Text style={styles.totalValue}>JMD {money(total)}</Text>
               </View>
             </View>
 
@@ -566,9 +498,8 @@ export default function NewOrderScreen() {
               ) : null}
             </View>
 
-            <Text style={[styles.h2, { marginTop: 8 }]}>How paying works</Text>
-            <Text style={[styles.small, { lineHeight: 21, marginTop: 6 }]}>
-              We send your invoice once we confirm the order. Pay it by bank transfer, cash or cheque.
+            <Text style={[styles.small, { paddingHorizontal: 4 }]}>
+              Invoice sent when we confirm. Pay by bank transfer, cash or cheque.
             </Text>
           </>
         ) : null}
@@ -589,28 +520,15 @@ export default function NewOrderScreen() {
               <Text style={styles.small}>
                 {step === 1 ? "Fuel cost" : parish ? `Delivery to ${parish}` : "Delivery"}
               </Text>
-              {step === 2 && !parish ? (
-                <Text style={[styles.optionTitle, { marginTop: 4 }]}>Pick the parish to see the fee</Text>
-              ) : step === 1 ? (
-                <View style={styles.costRoll}>
-                  <Text style={[display(22), { color: Colors.text }]}>JMD </Text>
-                  <RollingNumber
-                    value={money(subtotal)}
-                    textStyle={{ ...display(22), color: Colors.text }}
-                    lineHeight={24}
-                  />
-                </View>
-              ) : (
-                <Text style={[display(22), { color: Colors.text, marginTop: 4 }]} numberOfLines={1}>
-                  JMD {litres(deliveryFee)}
-                </Text>
-              )}
-              <Text style={[styles.tiny, { marginTop: 4 }]} numberOfLines={1}>
-                {step === 1 ? "Delivery and GCT come next" : whenText}
+              <Text style={[styles.barValue, step === 2 && !parish && { fontSize: 16, fontFamily: Fonts.medium }]} numberOfLines={1}>
+                {step === 1 ? `JMD ${money(subtotal)}` : parish ? `JMD ${litres(deliveryFee)}` : "Choose a parish"}
+              </Text>
+              <Text style={[styles.tiny, { marginTop: 2 }]} numberOfLines={1}>
+                {step === 1 ? "Before delivery and GCT" : whenText}
               </Text>
             </View>
             <PrimaryButton
-              label={step === 1 ? "Next" : "Review order"}
+              label={step === 1 ? "Next" : "Review"}
               onPress={next}
               large
               style={{ paddingHorizontal: 26 }}
@@ -618,7 +536,6 @@ export default function NewOrderScreen() {
           </View>
         )}
       </View>
-      {placedId ? <OrderPlaced onDone={openPlaced} /> : null}
     </View>
   );
 }
@@ -626,18 +543,10 @@ export default function NewOrderScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   content: { paddingHorizontal: 16, paddingTop: 12 },
-  stepRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 },
-  stepText: { flex: 1, fontSize: 14, fontFamily: Fonts.regular, color: Colors.textMuted },
-  h1: {
-    fontSize: 26,
-    fontFamily: Fonts.bold,
-    color: Colors.text,
-    marginTop: 18,
-    marginBottom: 14,
-    paddingHorizontal: 4,
-  },
-  h2: { fontSize: 18, fontFamily: Fonts.bold, color: Colors.text, paddingHorizontal: 4, marginBottom: 10 },
-  label: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.text, paddingHorizontal: 4, marginBottom: 8 },
+  stepRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4, marginBottom: 18 },
+  stepText: { flex: 1, fontSize: 14, fontFamily: Fonts.medium, color: Colors.textMuted },
+  h2: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.textMuted, paddingHorizontal: 4, marginBottom: 8 },
+  label: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.textMuted, paddingHorizontal: 4, marginBottom: 8 },
   small: { fontSize: 14, fontFamily: Fonts.regular, color: Colors.textMuted },
   tiny: { fontSize: 13, fontFamily: Fonts.regular, color: Colors.textMuted },
   link: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.primary },
@@ -647,18 +556,6 @@ const styles = StyleSheet.create({
     alignItems: "baseline",
     marginTop: 28,
   },
-  stack: { gap: 10 },
-  option: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    backgroundColor: Colors.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 16,
-  },
-  optionOn: { borderWidth: 2, padding: 15 },
   optionTitle: { fontSize: 16, fontFamily: Fonts.semibold, color: Colors.text, marginBottom: 2 },
   radioOn: {
     width: 24,
@@ -669,44 +566,48 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   radioOff: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: Colors.control },
-  tankCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
+  group: {
     backgroundColor: Colors.card,
-    borderRadius: Radius.lg,
-    padding: 16,
+    borderRadius: Radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
+    overflow: "hidden",
   },
-  stepper: { flexDirection: "row", alignItems: "center", gap: 14 },
-  stepNote: { fontSize: 13, fontFamily: Fonts.medium, color: Colors.textMuted, minWidth: 34, textAlign: "center" },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, paddingHorizontal: 14, paddingVertical: 10 },
+  rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
+  qtyRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   stepBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: Colors.ink,
+    width: 52,
+    height: 52,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
     backgroundColor: Colors.card,
     alignItems: "center",
     justifyContent: "center",
   },
-  qtyBox: { alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
-  qtyHidden: { color: "transparent" },
-  qtyRoll: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
-  costRoll: { flexDirection: "row", alignItems: "flex-start", marginTop: 4 },
   qtyInput: {
-    color: Colors.text,
-    textAlign: "center",
-    width: "100%",
+    flex: 1,
     minWidth: 0,
-    paddingVertical: 4,
+    height: 52,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.card,
+    textAlign: "center",
+    fontSize: 22,
+    fontFamily: Fonts.semibold,
+    color: Colors.text,
     ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : {}),
   },
-  chipRow: { flexDirection: "row", gap: 8, marginTop: 18 },
+  totalValue: { fontSize: 18, fontFamily: Fonts.bold, color: Colors.text, fontVariant: ["tabular-nums"] },
+  barValue: { fontSize: 20, fontFamily: Fonts.bold, color: Colors.text, fontVariant: ["tabular-nums"] },
+  chipRow: { flexDirection: "row", gap: 8, marginTop: 10 },
   chip: {
     flex: 1,
-    height: 46,
-    borderRadius: 999,
-    borderWidth: 1.5,
+    height: 44,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.card,
     alignItems: "center",
@@ -765,8 +666,8 @@ const styles = StyleSheet.create({
   day: {
     flex: 1,
     height: 62,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.card,
     alignItems: "center",
@@ -779,8 +680,8 @@ const styles = StyleSheet.create({
   time: {
     flex: 1,
     height: 58,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.card,
     alignItems: "center",
@@ -791,8 +692,8 @@ const styles = StyleSheet.create({
   timeHours: { fontSize: 13, fontFamily: Fonts.medium, color: Colors.text },
   card: {
     backgroundColor: Colors.card,
-    borderRadius: 20,
-    borderWidth: 1,
+    borderRadius: Radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.border,
     padding: 18,
     gap: 14,
