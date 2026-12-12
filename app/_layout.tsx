@@ -37,7 +37,6 @@ function RootLayoutNav() {
       <Stack.Screen name="register" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="(admin)" options={{ headerShown: false }} />
-      <Stack.Screen name="(operator)" options={{ headerShown: false }} />
       <Stack.Screen name="(delivery)" options={{ headerShown: false }} />
       <Stack.Screen name="order/new" options={{ ...HEADER, title: "New order", presentation: "modal" }} />
       <Stack.Screen name="order/[id]" options={{ ...HEADER, title: "Order" }} />

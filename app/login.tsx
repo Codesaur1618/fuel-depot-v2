@@ -43,7 +43,6 @@ export default function LoginScreen() {
 
   const routeForRole = (role?: string) => {
     if (role === "admin") router.replace("/(admin)");
-    else if (role === "operator") router.replace("/(operator)");
     else if (role === "delivery") router.replace("/(delivery)");
     else router.replace("/(tabs)");
   };
@@ -205,15 +204,6 @@ export default function LoginScreen() {
                   <Text style={styles.demoBtnSub}>Devon Wright</Text>
                 </View>
               </Pressable>
-              <Pressable style={({ pressed }) => [styles.demoBtn, pressed && styles.demoBtnPressed]} onPress={() => enterAs("ops@fueldepot.com", "password123")}>
-                <View style={[styles.demoBtnIcon, { backgroundColor: Colors.operator + "1F" }]}>
-                  <Feather name="briefcase" size={20} color={Colors.operator} />
-                </View>
-                <View style={styles.demoBtnBody}>
-                  <Text style={styles.demoBtnLabel}>Operator</Text>
-                  <Text style={styles.demoBtnSub}>Sarah Clarke</Text>
-                </View>
-              </Pressable>
               <Pressable style={({ pressed }) => [styles.demoBtn, pressed && styles.demoBtnPressed]} onPress={() => enterAs("reid@fueldepot.com", "password123")}>
                 <View style={[styles.demoBtnIcon, { backgroundColor: Colors.driver + "1F" }]}>
                   <Feather name="truck" size={20} color={Colors.driver} />
@@ -234,7 +224,7 @@ export default function LoginScreen() {
               </Pressable>
             </View>
             <Text style={styles.demoHint}>
-              Demo only. Orders stay in this browser. Place one as a customer, then open Operator, Admin or Driver to work it.
+              Demo only. Orders stay in this browser. Place one as a customer, then open Admin or Driver to work it.
             </Text>
           </View>
         ) : null}

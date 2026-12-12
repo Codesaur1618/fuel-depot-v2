@@ -72,7 +72,7 @@ export default function OrderDetailScreen() {
     );
   }
 
-  const staff = user.role === "admin" || user.role === "operator";
+  const staff = user.role === "admin";
   const isOwner = user.role === "customer" && order.customerId === user.id;
   const isDriver = user.role === "delivery" && orderAssignedTo(order, user);
   if (!staff && !isOwner && !isDriver) return <Redirect href="/" />;

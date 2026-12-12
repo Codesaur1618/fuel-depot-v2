@@ -3,7 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 
 import type { FuelType } from "@/constants/delivery";
 
-export type UserRole = "admin" | "operator" | "delivery" | "customer";
+export type UserRole = "admin" | "delivery" | "customer";
 
 export interface AuthUser {
   id: string;
@@ -105,20 +105,6 @@ const SAMPLE_USERS: AuthUser[] = [
     createdAt: "2024-02-10T10:00:00Z",
     active: true,
   },
-  // Operators
-  {
-    id: "ops-001",
-    role: "operator",
-    name: "Sarah Clarke",
-    company: "The Fuel Depot Ltd",
-    phone: "+1 876 555 0300",
-    email: "ops@fueldepot.com",
-    address: "Kingston, Jamaica",
-    accountNumber: "FD-OPS-001",
-    passwordHash: "password123",
-    createdAt: "2024-03-01T09:00:00Z",
-    active: true,
-  },
   // Delivery persons
   {
     id: "driver-001",
@@ -153,7 +139,6 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 function generateAccountNumber(role: UserRole): string {
   const year = new Date().getFullYear();
   const num = Math.floor(Math.random() * 900) + 100;
-  if (role === "operator") return `FD-OPS-${num}`;
   if (role === "delivery") return `FD-DRV-${num}`;
   return `FD-${year}-${num}`;
 }
@@ -171,8 +156,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         AsyncStorage.getItem("auth_session"),
         AsyncStorage.getItem("all_users_v1"),
       ]);
-      if (sessionJson) setUser(JSON.parse(sessionJson));
-      if (usersJson) setAllUsers(JSON.parse(usersJson));
+      // The old Operator role was merged into Admin; saved operators open as admins.
+      const upgrade = (u: AuthUser) => ((u.role as string) === "operator" ? { ...u, role: "admin" as UserRole } : u);
+      if (sessionJson) setUser(upgrade(JSON.parse(sessionJson)));
+      if (usersJson) setAllUsers((JSON.parse(usersJson) as AuthUser[]).map(upgrade));
     } catch {
       // use defaults
     } finally {
@@ -252,7 +239,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (data.password && data.password.length < 6) return { success: false, error: "Password must be at least 6 characters" };
 
     const role = data.role || "customer";
-    const prefix = role === "operator" ? "ops-" : role === "delivery" ? "driver-" : "cust-";
+    const prefix = role === "delivery" ? "driver-" : "cust-";
     const newUser: AuthUser = {
       id: prefix + Date.now().toString(),
       role,

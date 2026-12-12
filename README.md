@@ -1,6 +1,6 @@
 # The Fuel Depot, version 2
 
-The redesigned phone app for The Fuel Depot Ltd, for Android and iPhone. Four roles share one app: customer, operator, admin and driver.
+The redesigned phone app for The Fuel Depot Ltd, for Android and iPhone. Three roles share one app: customer, admin and driver.
 
 This folder (`F:\Fuel-Depot-v2`) is a standalone project with its own git repo. The original version is still in `F:\Fuel-Depot-main\artifacts\fuel-depot`. The two versions have separate names and settings, so both can sit on the same phone.
 
@@ -35,7 +35,6 @@ On the sign-in screen, tap a role to enter:
 | Role | Email | Password |
 |------|--------|----------|
 | Admin | admin@fueldepot.com | admin123 |
-| Operator | ops@fueldepot.com | password123 |
 | Driver | reid@fueldepot.com | password123 |
 | Customer | john@agic.com | password123 |
 
@@ -83,7 +82,7 @@ So the charts have something to show, `context/demoHistory.ts` adds sample deliv
 
 ## Where the data lives
 
-Orders, invoices and stock are saved on each phone. A customer's order on one phone does not reach the operator's phone yet. A shared server is the next step before real customers use it.
+Orders, invoices and stock are saved on each phone. A customer's order on one phone does not reach the admin's phone yet. A shared server is the next step before real customers use it.
 
 ## Design
 

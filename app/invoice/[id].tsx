@@ -66,7 +66,7 @@ export default function InvoiceDetailScreen() {
     );
   }
 
-  const staff = user.role === "admin" || user.role === "operator";
+  const staff = user.role === "admin";
   if (user.role === "customer" && invoice.customerId !== user.id) {
     return <Redirect href="/" />;
   }

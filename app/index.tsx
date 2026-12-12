@@ -11,7 +11,6 @@ export default function IndexScreen() {
 
   if (!user) return <Redirect href="/login" />;
   if (user.role === "admin") return <Redirect href="/(admin)" />;
-  if (user.role === "operator") return <Redirect href="/(operator)" />;
   if (user.role === "delivery") return <Redirect href="/(delivery)" />;
   return <Redirect href="/(tabs)" />;
 }
