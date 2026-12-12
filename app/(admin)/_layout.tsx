@@ -20,7 +20,7 @@ function NativeTabLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="inventory">
         <Icon sf={{ default: "shippingbox", selected: "shippingbox.fill" }} />
-        <Label>Inventory</Label>
+        <Label>Stock</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="bills">
         <Icon sf={{ default: "doc.text", selected: "doc.text.fill" }} />
@@ -64,7 +64,7 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="inventory"
         options={{
-          title: "Inventory",
+          title: "Stock",
           tabBarIcon: ({ focused }) => (
             <TabIcon name="package" focused={focused} accent={Colors.admin} tint={ADMIN_TINT} />
           ),

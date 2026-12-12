@@ -3,7 +3,7 @@ import * as Haptics from "expo-haptics";
 import React, { useState } from "react";
 import {
   FlatList,
-  Platform,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,17 +12,14 @@ import {
   View,
 } from "react-native";
 import { KeyboardSafeModal } from "@/components/KeyboardSafeModal";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Colors, { Shadow } from "@/constants/colors";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { InfoRow, ListRow, TopBar, list } from "@/components/ui/List";
+import Colors, { Radius } from "@/constants/colors";
 import { Fonts } from "@/constants/type";
 import { useApp } from "@/context/AppContext";
 import { useAuth, AuthUser, CustomerFormData } from "@/context/AuthContext";
 
 // ── Shared helpers ─────────────────────────────────────────────────────────
-
-function initials(name: string) {
-  return name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
-}
 
 function formatCurrency(amount: number) {
   return `JMD ${amount.toLocaleString("en-JM", { minimumFractionDigits: 0 })}`;
@@ -156,7 +153,7 @@ function CustomerFormModal({
           <View style={styles.sheetHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.sheetTitle}>
-                {isEdit ? "Edit account" : "New customer account"}
+                {isEdit ? "Edit account" : "New client account"}
               </Text>
               <Text style={styles.sheetSubtitle}>
                 {isEdit
@@ -198,7 +195,7 @@ function CustomerFormModal({
 
             {!isEdit && (
               <View style={styles.defaultPwdNote}>
-                <Feather name="info" size={16} color={Colors.accent} />
+                <Feather name="info" size={16} color={Colors.textMuted} />
                 <Text style={styles.defaultPwdText}>
                   If left blank, default password will be{" "}
                   <Text style={{ fontFamily: Fonts.semibold }}>password123</Text>
@@ -319,7 +316,7 @@ function DeleteConfirmModal({
         <View style={[styles.sheet, { paddingBottom: 40 }]}>
           <View style={styles.sheetHandle} />
           <View style={styles.deleteIconWrap}>
-            <Feather name="trash-2" size={28} color={Colors.error} />
+            <Feather name="trash-2" size={26} color={Colors.error} />
           </View>
           <Text style={[styles.sheetTitle, { textAlign: "center" }]}>Delete account?</Text>
           <Text style={styles.deleteWarning}>
@@ -341,15 +338,19 @@ function DeleteConfirmModal({
   );
 }
 
-// ── Customer Card ──────────────────────────────────────────────────────────
+// ── Client row ─────────────────────────────────────────────────────────────
 
-function CustomerCard({
+function ClientRow({
   customer,
+  first,
+  last,
   onEdit,
   onResetPwd,
   onDelete,
 }: {
   customer: AuthUser;
+  first: boolean;
+  last: boolean;
   onEdit: () => void;
   onResetPwd: () => void;
   onDelete: () => void;
@@ -360,96 +361,60 @@ function CustomerCard({
   const orders = allOrders.filter((o) => o.customerId === customer.id);
   const delivered = orders.filter((o) => o.status === "delivered");
   const totalSpend = delivered.reduce((s, o) => s + o.totalAmount, 0);
-  const unpaid = allInvoices.filter((i) => i.customerId === customer.id && i.status === "unpaid").length;
+  const unpaid = allInvoices.filter(
+    (i) => i.customerId === customer.id && (i.status === "unpaid" || i.status === "overdue"),
+  ).length;
 
   return (
-    <View style={styles.customerCard}>
-      {/* Card header — always visible */}
-      <Pressable style={styles.cardHeader} onPress={() => setExpanded(!expanded)}>
-        <View style={styles.avatarWrap}>
-          <Text style={styles.avatarText}>{initials(customer.name)}</Text>
-        </View>
-        <View style={styles.cardInfo}>
-          <Text style={styles.customerName}>{customer.name}</Text>
-          <Text style={styles.customerCompany}>{customer.company || "—"}</Text>
-          <View style={styles.badgeRow}>
-            <View style={styles.acctBadge}>
-              <Text style={styles.acctBadgeText}>{customer.accountNumber}</Text>
-            </View>
-            {unpaid > 0 && (
-              <View style={styles.unpaidBadge}>
-                <Text style={styles.unpaidBadgeText}>{unpaid} unpaid</Text>
-              </View>
-            )}
-          </View>
-        </View>
-        <Feather name={expanded ? "chevron-up" : "chevron-down"} size={18} color={Colors.textMuted} />
-      </Pressable>
-
-      {/* Quick stats row */}
-      <View style={styles.statsRow}>
-        <View style={styles.statItem}>
-          <Text style={styles.statVal}>{orders.length}</Text>
-          <Text style={styles.statLbl}>Orders</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={styles.statVal}>{delivered.length}</Text>
-          <Text style={styles.statLbl}>Delivered</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={[styles.statVal, { fontSize: 15 }]}>
-            {totalSpend > 0 ? `JMD ${(totalSpend / 1000).toFixed(0)}K` : "—"}
+    <View style={[list.item, first && list.itemFirst, last && list.itemLast]}>
+      <ListRow
+        first={first}
+        onPress={() => setExpanded(!expanded)}
+        label={`${expanded ? "Hide" : "Show"} ${customer.name}`}
+      >
+        <View style={list.rowBody}>
+          <Text style={list.rowTitle} numberOfLines={1}>
+            {customer.company || customer.name}
           </Text>
-          <Text style={styles.statLbl}>Spend</Text>
+          <Text style={list.rowSub} numberOfLines={1}>
+            {customer.company ? `${customer.name} · ` : ""}
+            {customer.accountNumber}
+          </Text>
+          {unpaid > 0 ? (
+            <Text style={[list.rowSub, { color: Colors.accent }]}>
+              {unpaid} {unpaid === 1 ? "bill" : "bills"} to pay
+            </Text>
+          ) : null}
         </View>
-      </View>
+        <Feather name={expanded ? "chevron-up" : "chevron-down"} size={20} color={Colors.textMuted} />
+      </ListRow>
 
-      {/* Expanded details */}
       {expanded && (
-        <View style={styles.expandedSection}>
-          <View style={styles.detailRow}>
-            <Feather name="mail" size={15} color={Colors.textMuted} />
-            <Text style={styles.detailText}>{customer.email}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Feather name="phone" size={15} color={Colors.textMuted} />
-            <Text style={styles.detailText}>{customer.phone || "No phone"}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Feather name="map-pin" size={15} color={Colors.textMuted} />
-            <Text style={styles.detailText}>{customer.address || "No address"}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Feather name="calendar" size={15} color={Colors.textMuted} />
-            <Text style={styles.detailText}>Joined {formatDate(customer.createdAt)}</Text>
-          </View>
-
-          {/* Actions */}
-          <View style={styles.actionRow}>
-            <Pressable
-              style={({ pressed }) => [styles.actionBtn, styles.editBtn, pressed && { opacity: 0.8 }]}
-              onPress={onEdit}
-            >
-              <Feather name="edit-2" size={15} color={Colors.primary} />
-              <Text style={[styles.actionBtnText, { color: Colors.primary }]}>Edit</Text>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.actionBtn, styles.pwdBtn, pressed && { opacity: 0.8 }]}
-              onPress={onResetPwd}
-            >
-              <Feather name="key" size={15} color={Colors.accent} />
-              <Text style={[styles.actionBtnText, { color: Colors.accent }]}>Reset pwd</Text>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.actionBtn, styles.delBtn, pressed && { opacity: 0.8 }]}
-              onPress={onDelete}
-            >
-              <Feather name="trash-2" size={15} color={Colors.error} />
-              <Text style={[styles.actionBtnText, { color: Colors.error }]}>Delete</Text>
-            </Pressable>
-          </View>
+        <View style={{ backgroundColor: Colors.surface }}>
+          <InfoRow label="Email" value={customer.email} />
+          <InfoRow label="Phone" value={customer.phone || "None"} />
+          <InfoRow label="Address" value={customer.address || "None"} />
+          <InfoRow label="Joined" value={formatDate(customer.createdAt)} />
+          <InfoRow label="Orders" value={`${orders.length} · ${delivered.length} delivered`} />
+          <InfoRow label="Spent" value={totalSpend > 0 ? formatCurrency(totalSpend) : "Nothing yet"} />
+          {customer.phone ? (
+            <ListRow dense onPress={() => Linking.openURL(`tel:${customer.phone.replace(/[^\d+]/g, "")}`)} label={`Call ${customer.name}`}>
+              <Text style={[list.rowTitle, { color: Colors.primary, flex: 1 }]}>Call</Text>
+              <Feather name="phone" size={18} color={Colors.primary} />
+            </ListRow>
+          ) : null}
+          <ListRow dense onPress={onEdit} label={`Edit ${customer.name}`}>
+            <Text style={[list.rowTitle, { color: Colors.primary, flex: 1 }]}>Edit details</Text>
+            <Feather name="edit-2" size={18} color={Colors.primary} />
+          </ListRow>
+          <ListRow dense onPress={onResetPwd} label={`Reset password for ${customer.name}`}>
+            <Text style={[list.rowTitle, { color: Colors.primary, flex: 1 }]}>Reset password</Text>
+            <Feather name="key" size={18} color={Colors.primary} />
+          </ListRow>
+          <ListRow dense onPress={onDelete} label={`Delete ${customer.name}`}>
+            <Text style={[list.rowTitle, { color: Colors.error, flex: 1 }]}>Delete account</Text>
+            <Feather name="trash-2" size={18} color={Colors.error} />
+          </ListRow>
         </View>
       )}
     </View>
@@ -459,7 +424,6 @@ function CustomerCard({
 // ── Main Screen ────────────────────────────────────────────────────────────
 
 export default function CustomersScreen() {
-  const insets = useSafeAreaInsets();
   const { allCustomers, adminDeleteCustomer } = useAuth();
   const [search, setSearch] = useState("");
   const [formModal, setFormModal] = useState(false);
@@ -467,16 +431,17 @@ export default function CustomersScreen() {
   const [resetPwdCustomer, setResetPwdCustomer] = useState<AuthUser | null>(null);
   const [deleteCustomer, setDeleteCustomer] = useState<AuthUser | null>(null);
 
-  const topPad = insets.top + 16;
-
-  const filtered = allCustomers.filter(
-    (c) =>
-      !search ||
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.company.toLowerCase().includes(search.toLowerCase()) ||
-      c.email.toLowerCase().includes(search.toLowerCase()) ||
-      c.accountNumber.toLowerCase().includes(search.toLowerCase())
-  );
+  const q = search.trim().toLowerCase();
+  const filtered = allCustomers
+    .filter(
+      (c) =>
+        !q ||
+        c.name.toLowerCase().includes(q) ||
+        c.company.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.accountNumber.toLowerCase().includes(q),
+    )
+    .sort((a, b) => (a.company || a.name).localeCompare(b.company || b.name));
 
   const handleDelete = async () => {
     if (!deleteCustomer) return;
@@ -497,74 +462,67 @@ export default function CustomersScreen() {
 
   return (
     <View style={styles.container}>
+      <TopBar
+        title="Clients"
+        right={
+          <Pressable
+            style={({ pressed }) => [list.pillBtn, pressed && { opacity: 0.7 }]}
+            onPress={openCreate}
+            accessibilityRole="button"
+            accessibilityLabel="New client account"
+          >
+            <Feather name="plus" size={16} color={Colors.primary} />
+            <Text style={list.pillText}>New</Text>
+          </Pressable>
+        }
+      />
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={[styles.list, { paddingTop: topPad, paddingBottom: 120 }]}
+        contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <CustomerCard
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item, index }) => (
+          <ClientRow
             customer={item}
+            first={index === 0}
+            last={index === filtered.length - 1}
             onEdit={() => openEdit(item)}
             onResetPwd={() => setResetPwdCustomer(item)}
             onDelete={() => setDeleteCustomer(item)}
           />
         )}
         ListHeaderComponent={
-          <View>
-            {/* Header */}
-            <View style={styles.pageHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.title}>Customers</Text>
-                <Text style={styles.subtitle}>{allCustomers.length} registered account{allCustomers.length !== 1 ? "s" : ""}</Text>
-              </View>
-              <Pressable
-                style={({ pressed }) => [styles.createBtn, pressed && { opacity: 0.85 }]}
-                onPress={openCreate}
-              >
-                <Feather name="user-plus" size={18} color={Colors.white} />
-                <Text style={styles.createBtnText}>New account</Text>
-              </Pressable>
-            </View>
-
-            {/* Search */}
+          <View style={{ marginBottom: 16 }}>
             <View style={styles.searchBox}>
               <Feather name="search" size={18} color={Colors.textMuted} />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search by name, company, email, account..."
+                placeholder="Search name, company, email, account"
                 placeholderTextColor={Colors.textMuted}
                 value={search}
                 onChangeText={setSearch}
+                accessibilityLabel="Search clients"
               />
               {!!search && (
-                <Pressable onPress={() => setSearch("")} hitSlop={12}>
-                  <Feather name="x" size={18} color={Colors.textMuted} />
+                <Pressable onPress={() => setSearch("")} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">
+                  <Feather name="x" size={18} color={Colors.text} />
                 </Pressable>
               )}
             </View>
+            <Text style={[list.footnote, { marginTop: 10 }]}>
+              {allCustomers.length} {allCustomers.length === 1 ? "account" : "accounts"}. Tap one for details.
+            </Text>
           </View>
         }
         ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <Feather name="users" size={40} color={Colors.textMuted} />
-            <Text style={styles.emptyTitle}>No customers yet</Text>
-            <Text style={styles.emptySubtitle}>Tap "New account" to create one</Text>
-            <Pressable style={styles.emptyCreateBtn} onPress={openCreate}>
-              <Feather name="user-plus" size={18} color={Colors.white} />
-              <Text style={styles.createBtnText}>Create first account</Text>
-            </Pressable>
-          </View>
+          <EmptyState
+            icon="users"
+            title={q ? "No clients match" : "No clients yet"}
+            subtitle={q ? "Try a different word." : "Tap New to make a client account."}
+          />
         }
       />
-
-      {/* Floating Create Button */}
-      <Pressable
-        style={({ pressed }) => [styles.fab, pressed && { opacity: 0.85 }]}
-        onPress={openCreate}
-      >
-        <Feather name="user-plus" size={22} color={Colors.white} />
-      </Pressable>
 
       {/* Modals */}
       <CustomerFormModal
@@ -592,160 +550,69 @@ export default function CustomersScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  list: { paddingHorizontal: 20 },
-
-  pageHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 16 },
-  title: { fontSize: 28, fontFamily: Fonts.bold, color: Colors.text },
-  subtitle: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, marginTop: 2 },
-  createBtn: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
-    backgroundColor: Colors.primary, borderRadius: 12,
-    paddingHorizontal: 16, paddingVertical: 10, minHeight: 48,
-  },
-  createBtnText: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.white },
+  list: { padding: 16, paddingBottom: 120 },
 
   searchBox: {
     flexDirection: "row", alignItems: "center", backgroundColor: Colors.card,
-    borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, minHeight: 50,
-    gap: 10, marginBottom: 16, ...Shadow.card,
+    borderRadius: Radius.sm, paddingHorizontal: 12, minHeight: 44, gap: 8,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border,
   },
-  searchInput: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16 },
+  searchInput: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16, paddingVertical: 10 },
 
-  customerCard: {
-    backgroundColor: Colors.card, borderRadius: 20, marginBottom: 12,
-    ...Shadow.card,
-  },
-  cardHeader: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16, minHeight: 44 },
-  avatarWrap: {
-    width: 48, height: 48, borderRadius: 24,
-    backgroundColor: Colors.primaryTint, borderWidth: 1.5,
-    borderColor: Colors.primary + "50", alignItems: "center", justifyContent: "center",
-  },
-  avatarText: { fontSize: 17, fontFamily: Fonts.bold, color: Colors.primaryDark },
-  cardInfo: { flex: 1 },
-  customerName: { fontSize: 17, fontFamily: Fonts.bold, color: Colors.text },
-  customerCompany: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, marginTop: 2 },
-  badgeRow: { flexDirection: "row", gap: 6, marginTop: 6, flexWrap: "wrap" },
-  acctBadge: {
-    backgroundColor: Colors.surface, borderRadius: 999,
-    paddingHorizontal: 10, paddingVertical: 3,
-    borderWidth: 1, borderColor: Colors.border,
-  },
-  acctBadgeText: { fontSize: 13, fontFamily: Fonts.semibold, color: Colors.textMuted },
-  unpaidBadge: {
-    backgroundColor: Colors.accent + "1F", borderRadius: 999,
-    paddingHorizontal: 10, paddingVertical: 3,
-  },
-  unpaidBadgeText: { fontSize: 13, fontFamily: Fonts.semibold, color: Colors.accent },
-
-  statsRow: {
-    flexDirection: "row", borderTopWidth: 1, borderTopColor: Colors.divider,
-    paddingVertical: 12, paddingHorizontal: 14,
-  },
-  statItem: { flex: 1, alignItems: "center" },
-  statDivider: { width: 1, backgroundColor: Colors.divider },
-  statVal: { fontSize: 18, fontFamily: Fonts.bold, color: Colors.text },
-  statLbl: { fontSize: 13, color: Colors.textMuted, fontFamily: Fonts.regular, marginTop: 2 },
-
-  expandedSection: { borderTopWidth: 1, borderTopColor: Colors.divider, padding: 16, backgroundColor: Colors.surface },
-  detailRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
-  detailText: { fontSize: 15, color: Colors.text, fontFamily: Fonts.regular, flex: 1 },
-
-  actionRow: { flexDirection: "row", gap: 8, marginTop: 8 },
-  actionBtn: {
-    flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
-    borderRadius: 12, paddingVertical: 10, paddingHorizontal: 6, minHeight: 44, borderWidth: 1.5,
-    backgroundColor: Colors.card,
-  },
-  actionBtnText: { fontSize: 14, fontFamily: Fonts.semibold },
-  editBtn: { borderColor: Colors.primary },
-  pwdBtn: { borderColor: Colors.accent },
-  delBtn: { borderColor: Colors.error },
-
-  emptyState: { alignItems: "center", paddingVertical: 60, gap: 10 },
-  emptyTitle: { fontSize: 18, fontFamily: Fonts.semibold, color: Colors.text },
-  emptySubtitle: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular },
-  emptyCreateBtn: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
-    backgroundColor: Colors.primary, borderRadius: 14,
-    paddingHorizontal: 20, paddingVertical: 12, minHeight: 50, marginTop: 8,
-  },
-
-  fab: {
-    position: "absolute", bottom: 100, right: 20,
-    width: 56, height: 56, borderRadius: 28,
-    backgroundColor: Colors.primary,
-    alignItems: "center", justifyContent: "center",
-    shadowColor: Colors.ink, shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2, shadowRadius: 10, elevation: 4,
-  },
-
-  // Modal shared
+  // Sheets
   overlay: { flex: 1, justifyContent: "flex-end" },
   overlayBg: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(18,18,18,0.45)" },
   sheet: {
-    backgroundColor: Colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    padding: 24, maxHeight: "90%",
+    backgroundColor: Colors.card, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg,
+    padding: 20, maxHeight: "90%",
   },
-  sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: Colors.border, alignSelf: "center", marginBottom: 20 },
-  sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 20 },
-  sheetTitle: { fontSize: 22, fontFamily: Fonts.bold, color: Colors.text },
+  sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: Colors.border, alignSelf: "center", marginBottom: 16 },
+  sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 12 },
+  sheetTitle: { fontSize: 20, fontFamily: Fonts.semibold, color: Colors.text },
   sheetSubtitle: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, marginTop: 2 },
-  closeBtn: {
-    width: 44, height: 44, borderRadius: 22, backgroundColor: Colors.surface,
-    borderWidth: 1, borderColor: Colors.border, alignItems: "center", justifyContent: "center",
-  },
+  closeBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
 
   sectionDivider: {
-    fontSize: 16, fontFamily: Fonts.bold, color: Colors.text,
-    marginTop: 16, marginBottom: 12,
+    fontSize: 15, fontFamily: Fonts.semibold, color: Colors.textMuted,
+    marginTop: 16, marginBottom: 10,
   },
-  fieldGroup: { marginBottom: 14 },
-  fieldLabel: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.text, marginBottom: 8 },
+  fieldGroup: { marginBottom: 12 },
+  fieldLabel: { fontSize: 15, fontFamily: Fonts.medium, color: Colors.text, marginBottom: 6 },
   inputWrap: {
     flexDirection: "row", alignItems: "center", backgroundColor: Colors.card,
-    borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, minHeight: 50,
-    gap: 10, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.sm, paddingHorizontal: 12, minHeight: 46,
+    gap: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border,
   },
-  input: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16 },
+  input: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16, paddingVertical: 10 },
 
-  defaultPwdNote: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: Colors.accent + "1F", borderRadius: 14, padding: 14, marginBottom: 4,
-    borderWidth: 1, borderColor: Colors.accent + "40",
-  },
-  defaultPwdText: { fontSize: 14, color: Colors.accent, fontFamily: Fonts.regular, flex: 1 },
+  defaultPwdNote: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
+  defaultPwdText: { fontSize: 14, color: Colors.textMuted, fontFamily: Fonts.regular, flex: 1 },
 
   saveBtn: {
-    backgroundColor: Colors.primary, borderRadius: 14, paddingVertical: 16, minHeight: 52,
+    backgroundColor: Colors.primary, borderRadius: Radius.md, minHeight: 52,
     flexDirection: "row", alignItems: "center", justifyContent: "center",
-    gap: 10, marginTop: 16, marginBottom: 8,
+    gap: 8, marginTop: 16, marginBottom: 8,
   },
-  saveBtnText: { fontSize: 16, fontFamily: Fonts.semibold, color: Colors.white },
-  cancelBtn: { paddingVertical: 12, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  saveBtnText: { fontSize: 17, fontFamily: Fonts.semibold, color: Colors.white },
+  cancelBtn: { minHeight: 48, alignItems: "center", justifyContent: "center" },
   cancelBtnText: { fontSize: 16, color: Colors.textMuted, fontFamily: Fonts.medium },
 
   errorBanner: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: Colors.errorTint, borderRadius: 14, padding: 14, marginBottom: 12,
-    borderWidth: 1, borderColor: Colors.error + "40",
+    flexDirection: "row", alignItems: "center", gap: 8,
+    backgroundColor: Colors.errorTint, borderRadius: Radius.sm, padding: 12, marginBottom: 12,
   },
   errorText: { fontSize: 15, color: Colors.error, fontFamily: Fonts.medium, flex: 1 },
   successBanner: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: Colors.primaryTint, borderRadius: 14, padding: 16, marginVertical: 16,
+    flexDirection: "row", alignItems: "center", gap: 8,
+    backgroundColor: Colors.primaryTint, borderRadius: Radius.sm, padding: 14, marginVertical: 16,
   },
   successText: { fontSize: 15, color: Colors.primaryDark, fontFamily: Fonts.semibold, flexShrink: 1 },
 
-  deleteIconWrap: {
-    width: 64, height: 64, borderRadius: 32,
-    backgroundColor: Colors.errorTint, alignItems: "center", justifyContent: "center",
-    alignSelf: "center", marginBottom: 14,
-  },
-  deleteWarning: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, textAlign: "center", marginTop: 6, marginBottom: 24, lineHeight: 22 },
+  deleteIconWrap: { alignSelf: "center", marginBottom: 10 },
+  deleteWarning: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, textAlign: "center", marginTop: 6, marginBottom: 20, lineHeight: 22 },
   deleteBtn: {
-    backgroundColor: Colors.error, borderRadius: 14, paddingVertical: 15, minHeight: 52,
+    backgroundColor: Colors.error, borderRadius: Radius.md, minHeight: 52,
     alignItems: "center", justifyContent: "center", marginBottom: 8,
   },
-  deleteBtnText: { fontSize: 16, fontFamily: Fonts.semibold, color: Colors.white },
+  deleteBtnText: { fontSize: 17, fontFamily: Fonts.semibold, color: Colors.white },
 });

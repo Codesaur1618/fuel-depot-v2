@@ -14,9 +14,8 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { LinearGradient } from "expo-linear-gradient";
 import { BrandLogo } from "@/components/BrandLogo";
-import Colors, { DayWash, Radius, Shadow, dayPart } from "@/constants/colors";
+import Colors, { Radius } from "@/constants/colors";
 import { Fonts } from "@/constants/type";
 import { useAuth } from "@/context/AuthContext";
 
@@ -113,7 +112,7 @@ export default function RegisterScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <LinearGradient colors={DayWash[dayPart()]} style={[styles.header, { paddingTop: topPad }]}>
+        <View style={[styles.header, { paddingTop: topPad }]}>
           <View style={styles.headTop}>
             <Pressable
               style={styles.backBtn}
@@ -134,16 +133,16 @@ export default function RegisterScreen() {
               { icon: "file-text", text: "Billed with GCT, pay by transfer or cheque" },
             ].map((p) => (
               <View key={p.text} style={styles.perk}>
-                <Feather name={p.icon as any} size={16} color={Colors.ink} />
+                <Feather name={p.icon as any} size={16} color={Colors.textMuted} />
                 <Text style={styles.perkText}>{p.text}</Text>
               </View>
             ))}
           </View>
-        </LinearGradient>
+        </View>
 
         <View style={styles.content}>
         {/* Form */}
-        <View style={[styles.card, Shadow.lifted]}>
+        <View style={styles.card}>
           {error ? (
             <View style={styles.errorBanner}>
               <Feather name="alert-circle" size={18} color={Colors.error} />
@@ -175,14 +174,7 @@ export default function RegisterScreen() {
             onPress={handleRegister}
             disabled={loading}
           >
-            {loading ? (
-              <ActivityIndicator color={Colors.white} />
-            ) : (
-              <>
-                <Text style={styles.submitBtnText}>Create account</Text>
-                <Feather name="arrow-right" size={20} color={Colors.white} />
-              </>
-            )}
+            {loading ? <ActivityIndicator color={Colors.white} /> : <Text style={styles.submitBtnText}>Open account</Text>}
           </Pressable>
         </View>
 
@@ -201,49 +193,43 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   content: { paddingHorizontal: 20 },
-  backBtn: {
-    width: 44, height: 44, borderRadius: 22,
-    backgroundColor: Colors.card,
-    alignItems: "center", justifyContent: "center",
-  },
-  header: { paddingHorizontal: 20, paddingBottom: 44 },
+  backBtn: { width: 44, height: 44, marginLeft: -10, alignItems: "center", justifyContent: "center" },
+  header: { paddingHorizontal: 20, paddingBottom: 20 },
   headTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 18 },
-  title: { fontSize: 28, lineHeight: 34, fontFamily: Fonts.bold, color: Colors.ink, marginBottom: 4 },
+  title: { fontSize: 24, lineHeight: 30, fontFamily: Fonts.semibold, color: Colors.text, marginBottom: 4 },
   subtitle: { fontSize: 15, lineHeight: 21, color: Colors.textMuted, fontFamily: Fonts.regular },
   perks: { gap: 8, marginTop: 14 },
   perk: { flexDirection: "row", alignItems: "center", gap: 10 },
-  perkText: { flex: 1, fontSize: 15, fontFamily: Fonts.medium, color: Colors.text },
+  perkText: { flex: 1, fontSize: 15, fontFamily: Fonts.regular, color: Colors.text },
   card: {
-    backgroundColor: Colors.card, borderRadius: Radius.xl, padding: 20,
-    marginTop: -24, marginBottom: 20,
+    backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 20, marginBottom: 16,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border,
   },
   errorBanner: {
     flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: Colors.errorTint, borderRadius: 12, padding: 12,
-    marginBottom: 16, borderWidth: 1, borderColor: Colors.error + "40",
+    backgroundColor: Colors.errorTint, borderRadius: Radius.sm, padding: 12, marginBottom: 16,
   },
   errorText: { fontSize: 15, color: Colors.error, fontFamily: Fonts.medium, flex: 1 },
   sectionHeader: {
-    fontSize: 17, fontFamily: Fonts.bold, color: Colors.text, marginBottom: 12,
+    fontSize: 15, fontFamily: Fonts.semibold, color: Colors.textMuted, marginBottom: 12,
   },
   divider: { height: 1, backgroundColor: Colors.divider, marginVertical: 18 },
   fieldGroup: { marginBottom: 14 },
   fieldLabel: {
-    fontSize: 15, fontFamily: Fonts.semibold, color: Colors.text, marginBottom: 8,
+    fontSize: 15, fontFamily: Fonts.medium, color: Colors.text, marginBottom: 6,
   },
   inputWrap: {
     flexDirection: "row", alignItems: "center",
-    backgroundColor: Colors.background, borderRadius: Radius.md,
-    paddingHorizontal: 14, minHeight: 52,
+    backgroundColor: Colors.card, borderRadius: Radius.sm,
+    paddingHorizontal: 12, minHeight: 48,
     gap: 10, borderWidth: 1, borderColor: Colors.border,
   },
-  input: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16, paddingVertical: 14 },
+  input: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16, paddingVertical: 12 },
   submitBtn: {
-    backgroundColor: Colors.ink, borderRadius: Radius.md, minHeight: 56,
-    paddingVertical: 16, flexDirection: "row", alignItems: "center",
-    justifyContent: "center", gap: 10, marginTop: 10,
+    backgroundColor: Colors.primary, borderRadius: Radius.md, minHeight: 52,
+    alignItems: "center", justifyContent: "center", marginTop: 10,
   },
-  submitBtnText: { fontSize: 18, fontFamily: Fonts.bold, color: Colors.white },
+  submitBtnText: { fontSize: 17, fontFamily: Fonts.semibold, color: Colors.white },
   loginRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", marginBottom: 20 },
   loginText: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular },
   loginLink: { fontSize: 15, color: Colors.primary, fontFamily: Fonts.semibold, paddingVertical: 8 },

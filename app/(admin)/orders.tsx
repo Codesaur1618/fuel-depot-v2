@@ -4,40 +4,23 @@ import { router } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
-  FlatList,
-  Linking,
   Platform,
   Pressable,
+  SectionList,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { KeyboardSafeModal } from "@/components/KeyboardSafeModal";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmptyState } from "@/components/ui/EmptyState";
-import Colors from "@/constants/colors";
-import { Fonts } from "@/constants/type";
-import { QueueRow } from "@/components/ui/QueueRow";
-import { Shadow } from "@/constants/colors";
+import { FuelChip } from "@/components/ui/FuelTag";
+import { ListRow, Segmented, TopBar, list } from "@/components/ui/List";
+import { waitingText } from "@/components/ui/QueueRow";
+import Colors, { Radius } from "@/constants/colors";
+import { Fonts, litres, money } from "@/constants/type";
 import { useApp, Order, OrderStatus } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
-
-function openMapsNavigation(address: string, lat?: number, lng?: number) {
-  const destination = lat && lng
-    ? `${lat},${lng}`
-    : encodeURIComponent(address);
-  const url = Platform.OS === "ios"
-    ? `maps://?daddr=${destination}`
-    : `https://www.google.com/maps/dir/?api=1&destination=${destination}`;
-  Linking.openURL(url).catch(() => {
-    Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`);
-  });
-}
-
-function formatCurrency(amount: number) {
-  return `JMD ${amount.toLocaleString("en-JM", { minimumFractionDigits: 2 })}`;
-}
 
 const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
   pending: "confirmed",
@@ -45,30 +28,65 @@ const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
   in_transit: "delivered",
 };
 
+/** Full wording for the sheet title and its button */
 const STATUS_ACTION: Partial<Record<OrderStatus, string>> = {
   pending: "Confirm order",
   confirmed: "Mark on the way",
   in_transit: "Mark delivered",
 };
 
-type Filter = OrderStatus | "all" | "open";
-const FILTER_TABS: { label: string; value: Filter }[] = [
-  { label: "Needs action", value: "open" },
-  { label: "To confirm", value: "pending" },
-  { label: "Booked", value: "confirmed" },
-  { label: "On the road", value: "in_transit" },
+/** Short wording for the button on each row */
+const ROW_ACTION: Partial<Record<OrderStatus, string>> = {
+  pending: "Confirm",
+  confirmed: "Send out",
+  in_transit: "Delivered",
+};
+
+const STATUS: Record<OrderStatus, { text: string; color: string }> = {
+  pending: { text: "To confirm", color: Colors.accent },
+  confirmed: { text: "Booked", color: Colors.primary },
+  in_transit: { text: "On the road", color: Colors.primary },
+  delivered: { text: "Delivered", color: Colors.textMuted },
+  cancelled: { text: "Cancelled", color: Colors.error },
+};
+
+type Filter = "open" | "delivered" | "cancelled" | "all";
+const FILTERS: { label: string; value: Filter }[] = [
+  { label: "To do", value: "open" },
   { label: "Delivered", value: "delivered" },
   { label: "Cancelled", value: "cancelled" },
   { label: "All", value: "all" },
 ];
 
+/** "Mon 14 Dec AM": the delivery day and half-day, short enough for one line */
+function shortSlot(order: Order): string {
+  if (!order.requestedDate) return "No day set";
+  const day = new Date(`${order.requestedDate}T12:00:00Z`).toLocaleDateString(
+    "en-GB",
+    {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    },
+  );
+  return order.timeWindow
+    ? `${day} ${order.timeWindow === "morning" ? "AM" : "PM"}`
+    : day;
+}
+
 /** Waiting orders first (oldest first), then moving, then booked by delivery day, then history newest first */
 function queueOrder(a: Order, b: Order) {
-  const rank: Partial<Record<OrderStatus, number>> = { pending: 0, in_transit: 1, confirmed: 2 };
+  const rank: Partial<Record<OrderStatus, number>> = {
+    pending: 0,
+    in_transit: 1,
+    confirmed: 2,
+  };
   const r = (rank[a.status] ?? 3) - (rank[b.status] ?? 3);
   if (r) return r;
   if (a.status === "pending") return a.createdAt.localeCompare(b.createdAt);
-  if (a.status === "confirmed") return (a.requestedDate ?? "").localeCompare(b.requestedDate ?? "");
+  if (a.status === "confirmed")
+    return (a.requestedDate ?? "").localeCompare(b.requestedDate ?? "");
   return b.createdAt.localeCompare(a.createdAt);
 }
 
@@ -84,17 +102,29 @@ function UpdateModal({
   const { updateOrderStatus, allOrders } = useApp();
   const { allUsers } = useAuth();
   const stopsFor = (id: string) =>
-    allOrders.filter((o) => o.driverId === id && (o.status === "confirmed" || o.status === "in_transit")).length;
+    allOrders.filter(
+      (o) =>
+        o.driverId === id &&
+        (o.status === "confirmed" || o.status === "in_transit"),
+    ).length;
   const [driverId, setDriverId] = useState(order?.driverId || "");
   const [driverName, setDriverName] = useState(order?.driverName || "");
   const [driverPhone, setDriverPhone] = useState(order?.driverPhone || "");
-  const drivers = allUsers.filter((u) => u.role === "delivery" && u.active !== false);
+  const drivers = allUsers.filter(
+    (u) => u.role === "delivery" && u.active !== false,
+  );
 
   useEffect(() => {
     setDriverId(order?.driverId || "");
     setDriverName(order?.driverName || "");
     setDriverPhone(order?.driverPhone || "");
-  }, [order?.id, order?.driverId, order?.driverName, order?.driverPhone, visible]);
+  }, [
+    order?.id,
+    order?.driverId,
+    order?.driverName,
+    order?.driverPhone,
+    visible,
+  ]);
 
   if (!order) return null;
   const nextStatus = NEXT_STATUS[order.status];
@@ -102,7 +132,10 @@ function UpdateModal({
 
   const handleConfirm = () => {
     if (nextStatus === "confirmed" && !driverId && !driverName.trim()) {
-      Alert.alert("Driver required", "Assign a driver before confirming this order.");
+      Alert.alert(
+        "Driver required",
+        "Pick a driver before confirming this order.",
+      );
       return;
     }
     const result = updateOrderStatus(order.id, nextStatus, {
@@ -120,69 +153,106 @@ function UpdateModal({
     onClose();
   };
 
+  const pickDriver = order.status === "pending" || order.status === "confirmed";
+
   return (
-    <KeyboardSafeModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <KeyboardSafeModal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
       <Pressable style={styles.overlay} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={() => {}}>
           <View style={styles.sheetHandle} />
           <Text style={styles.sheetTitle}>{STATUS_ACTION[order.status]}</Text>
-          <Text style={styles.sheetOrderNum}>{order.orderNumber} · {order.customerCompany || order.customerName}</Text>
+          <Text style={styles.sheetSub}>
+            {order.orderNumber} · {order.customerCompany || order.customerName}{" "}
+            · {litres(order.quantity)} L
+          </Text>
 
-          {(order.status === "pending" || order.status === "confirmed") && (
+          {pickDriver && (
             <>
-              <Text style={styles.fieldLabel}>Assign driver</Text>
-              <View style={styles.assignRow}>
-                {drivers.map((d) => (
-                  <Pressable
-                    key={d.id}
-                    style={[styles.assignChip, driverId === d.id && styles.assignChipActive]}
-                    onPress={() => {
-                      setDriverId(d.id);
-                      setDriverName(d.name);
-                      setDriverPhone(d.phone);
-                    }}
-                  >
-                    <Feather name="user" size={15} color={driverId === d.id ? Colors.primaryDark : Colors.textMuted} />
-                    <Text style={[styles.assignChipText, driverId === d.id && { color: Colors.primaryDark, fontFamily: Fonts.semibold }]}>
-                      {d.name} · {stopsFor(d.id)} {stopsFor(d.id) === 1 ? "stop" : "stops"}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-              <View style={styles.inputWrap}>
-                <Feather name="user" size={16} color={Colors.textMuted} />
-                <TextInput
-                  style={styles.input}
-                  value={driverName}
-                  onChangeText={(t) => { setDriverName(t); setDriverId(""); }}
-                  placeholder="Assign driver..."
-                  placeholderTextColor={Colors.textMuted}
-                />
-              </View>
-              <Text style={styles.fieldLabel}>Driver phone</Text>
-              <View style={styles.inputWrap}>
-                <Feather name="phone" size={16} color={Colors.textMuted} />
-                <TextInput
-                  style={styles.input}
-                  value={driverPhone}
-                  onChangeText={setDriverPhone}
-                  placeholder="+1 876 ..."
-                  placeholderTextColor={Colors.textMuted}
-                  keyboardType="phone-pad"
-                />
-              </View>
+              <Text style={styles.fieldLabel}>Driver</Text>
+              {drivers.length ? (
+                <View style={[list.group, { marginBottom: 12 }]}>
+                  {drivers.map((d, i) => {
+                    const on = driverId === d.id;
+                    return (
+                      <ListRow
+                        key={d.id}
+                        first={i === 0}
+                        dense
+                        label={`Pick ${d.name}`}
+                        onPress={() => {
+                          setDriverId(d.id);
+                          setDriverName(d.name);
+                          setDriverPhone(d.phone);
+                        }}
+                      >
+                        <View style={list.rowBody}>
+                          <Text style={list.rowTitle}>{d.name}</Text>
+                          <Text style={list.rowSub}>
+                            {stopsFor(d.id)}{" "}
+                            {stopsFor(d.id) === 1 ? "stop" : "stops"} booked
+                          </Text>
+                        </View>
+                        {on ? (
+                          <Feather
+                            name="check"
+                            size={20}
+                            color={Colors.primary}
+                          />
+                        ) : null}
+                      </ListRow>
+                    );
+                  })}
+                </View>
+              ) : null}
+              <TextInput
+                style={styles.input}
+                value={driverName}
+                onChangeText={(t) => {
+                  setDriverName(t);
+                  setDriverId("");
+                }}
+                placeholder="Or type a driver's name"
+                placeholderTextColor={Colors.textMuted}
+                accessibilityLabel="Driver name"
+              />
+              <TextInput
+                style={styles.input}
+                value={driverPhone}
+                onChangeText={setDriverPhone}
+                placeholder="Driver phone, +1 876 ..."
+                placeholderTextColor={Colors.textMuted}
+                keyboardType="phone-pad"
+                accessibilityLabel="Driver phone"
+              />
             </>
           )}
 
           <Pressable
-            style={({ pressed }) => [styles.confirmBtn, pressed && { opacity: 0.85 }]}
+            style={({ pressed }) => [
+              list.wideBtn,
+              { backgroundColor: Colors.primary, marginTop: 8 },
+              pressed && { opacity: 0.85 },
+            ]}
             onPress={handleConfirm}
+            accessibilityRole="button"
           >
-            <Feather name="check-circle" size={18} color={Colors.white} />
-            <Text style={styles.confirmBtnText}>{STATUS_ACTION[order.status]}</Text>
+            <Text style={[list.wideBtnText, { color: Colors.white }]}>
+              {STATUS_ACTION[order.status]}
+            </Text>
           </Pressable>
-
-          <Pressable style={({ pressed }) => [styles.cancelBtn, pressed && { opacity: 0.75 }]} onPress={onClose}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.cancelBtn,
+              pressed && { opacity: 0.7 },
+            ]}
+            onPress={onClose}
+            accessibilityRole="button"
+          >
             <Text style={styles.cancelBtnText}>Cancel</Text>
           </Pressable>
         </Pressable>
@@ -191,104 +261,185 @@ function UpdateModal({
   );
 }
 
-function AdminOrderCard({ order, onUpdate }: { order: Order; onUpdate: () => void }) {
-  const nextStatus = NEXT_STATUS[order.status];
-  return <QueueRow order={order} action={nextStatus ? STATUS_ACTION[order.status] : undefined} onAction={onUpdate} />;
+function OrderRow({
+  order,
+  first,
+  last,
+  onAction,
+}: {
+  order: Order;
+  first: boolean;
+  last: boolean;
+  onAction: () => void;
+}) {
+  const action = ROW_ACTION[order.status];
+  const s = STATUS[order.status];
+  const who = order.driverName
+    ? order.driverName.split(" ")[0]
+    : order.status === "pending"
+      ? `${waitingText(order.createdAt)} ago`
+      : "";
+  return (
+    <View style={[list.item, first && list.itemFirst, last && list.itemLast]}>
+      <ListRow first={first}>
+        <Pressable
+          onPress={() => router.push(`/order/${order.id}`)}
+          style={({ pressed }) => [styles.rowMain, pressed && { opacity: 0.6 }]}
+          accessibilityRole="button"
+          accessibilityLabel={`Open order ${order.orderNumber}`}
+        >
+          <FuelChip fuel={order.fuelType} size={36} />
+          <View style={list.rowBody}>
+            <Text style={list.rowTitle} numberOfLines={1}>
+              {order.customerCompany || order.customerName}
+            </Text>
+            <Text style={list.rowSub} numberOfLines={1}>
+              {litres(order.quantity)} L · {shortSlot(order)}
+            </Text>
+            <Text style={list.rowSub} numberOfLines={1}>
+              {order.orderNumber}
+              {who
+                ? ` · ${who}`
+                : action
+                  ? ""
+                  : ` · ${money(order.totalAmount)}`}
+            </Text>
+          </View>
+        </Pressable>
+        {action ? (
+          <Pressable
+            style={({ pressed }) => [list.pillBtn, pressed && { opacity: 0.7 }]}
+            onPress={onAction}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`${STATUS_ACTION[order.status]} ${order.orderNumber}`}
+          >
+            <Text style={list.pillText}>{action}</Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.status, { color: s.color }]}>{s.text}</Text>
+        )}
+      </ListRow>
+    </View>
+  );
 }
 
 export default function AdminOrdersScreen() {
-  const insets = useSafeAreaInsets();
-  const { allOrders, updateOrderStatus } = useApp();
+  const { allOrders } = useApp();
   const [filter, setFilter] = useState<Filter>("open");
   const [search, setSearch] = useState("");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
 
-  const topPad = insets.top + 16;
-
-  const filtered = allOrders.filter((o) => {
+  const q = search.trim().toLowerCase();
+  const matches = allOrders.filter((o) => {
     const matchStatus =
       filter === "all" ||
-      (filter === "open" ? o.status === "pending" || o.status === "confirmed" || o.status === "in_transit" : o.status === filter);
+      (filter === "open"
+        ? o.status === "pending" ||
+          o.status === "confirmed" ||
+          o.status === "in_transit"
+        : o.status === filter);
     const matchSearch =
-      !search ||
-      o.orderNumber.toLowerCase().includes(search.toLowerCase()) ||
-      o.customerName.toLowerCase().includes(search.toLowerCase()) ||
-      o.customerCompany?.toLowerCase().includes(search.toLowerCase()) ||
-      o.deliveryAddress.toLowerCase().includes(search.toLowerCase());
+      !q ||
+      o.orderNumber.toLowerCase().includes(q) ||
+      o.customerName.toLowerCase().includes(q) ||
+      o.customerCompany?.toLowerCase().includes(q) ||
+      o.deliveryAddress.toLowerCase().includes(q);
     return matchStatus && matchSearch;
   });
+  const sorted = [...matches].sort(queueOrder);
 
-  const sorted = [...filtered].sort(queueOrder);
+  // "To do" splits into the three steps; every other filter is one plain list
+  const sections =
+    filter === "open"
+      ? (["pending", "in_transit", "confirmed"] as OrderStatus[])
+          .map((st) => ({
+            title: STATUS[st].text,
+            data: sorted.filter((o) => o.status === st),
+          }))
+          .filter((s) => s.data.length)
+      : sorted.length
+        ? [{ title: "", data: sorted }]
+        : [];
 
   return (
     <View style={styles.container}>
-      <FlatList
-        data={sorted}
+      <TopBar title="Orders" />
+      <SectionList
+        sections={sections}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <AdminOrderCard
+        stickySectionHeadersEnabled={false}
+        renderSectionHeader={({ section }) =>
+          section.title ? (
+            <Text
+              style={[list.sectionTitle, { marginTop: 20 }]}
+            >{`${section.title} (${section.data.length})`}</Text>
+          ) : null
+        }
+        renderItem={({ item, index, section }) => (
+          <OrderRow
             order={item}
-            onUpdate={() => {
+            first={index === 0}
+            last={index === section.data.length - 1}
+            onAction={() => {
               setSelectedOrder(item);
               setModalVisible(true);
             }}
           />
         )}
-        contentContainerStyle={[
-          styles.list,
-          { paddingTop: topPad, paddingBottom: 100 },
-        ]}
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          <View>
-            <Text style={styles.title}>Orders</Text>
-            <View style={[styles.searchBox, Shadow.card]}>
+          <View style={{ gap: 12, marginBottom: filter === "open" ? 0 : 16 }}>
+            <View style={styles.search}>
               <Feather name="search" size={18} color={Colors.textMuted} />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search by order, customer, address..."
+                placeholder="Search order, client, address"
                 placeholderTextColor={Colors.textMuted}
                 value={search}
                 onChangeText={setSearch}
+                accessibilityLabel="Search orders"
               />
-              {!!search && (
-                <Pressable onPress={() => setSearch("")} hitSlop={12}>
-                  <Feather name="x" size={18} color={Colors.textMuted} />
-                </Pressable>
-              )}
-            </View>
-            <FlatList
-              horizontal
-              data={FILTER_TABS}
-              keyExtractor={(item) => item.value}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterList}
-              renderItem={({ item }) => (
+              {search ? (
                 <Pressable
-                  onPress={() => setFilter(item.value)}
-                  style={[styles.filterTab, filter === item.value && styles.filterTabActive]}
+                  onPress={() => setSearch("")}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear search"
                 >
-                  <Text style={[styles.filterTabText, filter === item.value && styles.filterTabTextActive]}>
-                    {item.label}
-                  </Text>
+                  <Feather name="x" size={18} color={Colors.text} />
                 </Pressable>
-              )}
-            />
+              ) : null}
+            </View>
+            <Segmented options={FILTERS} value={filter} onChange={setFilter} />
           </View>
         }
         ListEmptyComponent={
-          filter === "open" && !search ? (
-            <EmptyState truck title="Nothing waiting" subtitle="Every order has a driver and none are on the road. New orders land at the top." />
+          filter === "open" && !q ? (
+            <EmptyState
+              icon="check-circle"
+              title="Nothing waiting"
+              subtitle="Every order has a driver and none are on the road."
+            />
           ) : (
-            <EmptyState icon="search" title="No orders match" subtitle="Try another filter or clear the search." />
+            <EmptyState
+              icon="search"
+              title="No orders match"
+              subtitle="Try another filter or clear the search."
+            />
           )
         }
       />
       <UpdateModal
         order={selectedOrder}
         visible={modalVisible}
-        onClose={() => { setModalVisible(false); setSelectedOrder(null); }}
+        onClose={() => {
+          setModalVisible(false);
+          setSelectedOrder(null);
+        }}
       />
     </View>
   );
@@ -296,91 +447,91 @@ export default function AdminOrdersScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  list: { paddingHorizontal: 16 },
-  title: { fontSize: 28, fontFamily: Fonts.bold, color: Colors.text, marginBottom: 16 },
-  searchBox: {
-    flexDirection: "row", alignItems: "center", backgroundColor: Colors.card,
-    borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, minHeight: 50,
-    gap: 10, marginBottom: 14,
-  },
-  searchInput: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16 },
-  filterList: { gap: 8, paddingBottom: 16 },
-  filterTab: {
-    paddingHorizontal: 16, paddingVertical: 10, minHeight: 44, borderRadius: 999, justifyContent: "center",
-    backgroundColor: Colors.card, borderWidth: 1.5, borderColor: Colors.border,
-  },
-  filterTabActive: { backgroundColor: Colors.ink, borderColor: Colors.ink },
-  filterTabText: { fontSize: 15, color: Colors.text, fontFamily: Fonts.medium },
-  filterTabTextActive: { color: Colors.white, fontFamily: Fonts.semibold },
-  orderCard: {
-    backgroundColor: Colors.card, borderRadius: 16, padding: 16,
-    marginBottom: 12, borderWidth: 1, borderColor: Colors.border,
-  },
-  orderTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 10 },
-  orderTopLeft: { flex: 1 },
-  orderNum: { fontSize: 17, fontFamily: Fonts.bold, color: Colors.text },
-  orderCustomer: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, marginTop: 2 },
-  orderMeta: { flexDirection: "row", gap: 14, marginBottom: 10, flexWrap: "wrap" },
-  metaItem: { flexDirection: "row", alignItems: "center", gap: 6 },
-  metaText: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular },
-  orderBottom: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    borderTopWidth: 1, borderTopColor: Colors.divider, paddingTop: 12, marginBottom: 12,
-  },
-  orderAmount: { fontSize: 16, fontFamily: Fonts.bold, color: Colors.text },
-  driverChip: {
-    flexDirection: "row", alignItems: "center", gap: 6,
-    backgroundColor: Colors.driver + "1F", borderRadius: 999,
-    paddingHorizontal: 10, paddingVertical: 4,
-  },
-  driverName: { fontSize: 14, color: Colors.driver, fontFamily: Fonts.semibold },
-  assignRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
-  assignChip: {
-    flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44,
-    borderRadius: 999, borderWidth: 1.5, borderColor: Colors.border, backgroundColor: Colors.card,
-  },
-  assignChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryTint },
-  assignChipText: { fontSize: 15, color: Colors.text, fontFamily: Fonts.medium },
-  orderCardActions: { flexDirection: "row", gap: 10 },
-  navigateBtn: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
-    borderRadius: 12, paddingVertical: 10, paddingHorizontal: 16, minHeight: 48,
-    borderWidth: 1.5, borderColor: Colors.primary,
+  content: { padding: 16, paddingBottom: 120 },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     backgroundColor: Colors.card,
+    borderRadius: Radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
+    paddingHorizontal: 12,
+    minHeight: 44,
   },
-  navigateBtnText: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.primary },
-  actionBtn: {
-    backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12, minHeight: 48,
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 16,
+    fontFamily: Fonts.regular,
+    color: Colors.text,
+    paddingVertical: 10,
   },
-  actionBtnText: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.white },
-  emptyState: { alignItems: "center", paddingVertical: 60, gap: 10 },
-  emptyTitle: { fontSize: 17, fontFamily: Fonts.semibold, color: Colors.textMuted },
-  // Modal
-  overlay: { flex: 1, backgroundColor: "rgba(18,18,18,0.45)", justifyContent: "flex-end" },
+  status: { fontSize: 14, fontFamily: Fonts.medium },
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  // Sheet
+  overlay: {
+    flex: 1,
+    backgroundColor: "rgba(18,18,18,0.45)",
+    justifyContent: "flex-end",
+  },
   sheet: {
-    backgroundColor: Colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    padding: 24, paddingBottom: 40,
+    backgroundColor: Colors.background,
+    borderTopLeftRadius: Radius.lg,
+    borderTopRightRadius: Radius.lg,
+    padding: 20,
+    paddingBottom: 36,
   },
   sheetHandle: {
-    width: 40, height: 4, borderRadius: 2, backgroundColor: Colors.border,
-    alignSelf: "center", marginBottom: 20,
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.border,
+    alignSelf: "center",
+    marginBottom: 16,
   },
-  sheetTitle: { fontSize: 22, fontFamily: Fonts.bold, color: Colors.text, marginBottom: 4 },
-  sheetOrderNum: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, marginBottom: 20 },
-  fieldLabel: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.text, marginBottom: 8 },
-  inputWrap: {
-    flexDirection: "row", alignItems: "center", backgroundColor: Colors.card,
-    borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, minHeight: 50,
-    gap: 10, borderWidth: 1, borderColor: Colors.border, marginBottom: 16,
+  sheetTitle: { fontSize: 20, fontFamily: Fonts.semibold, color: Colors.text },
+  sheetSub: {
+    fontSize: 15,
+    color: Colors.textMuted,
+    fontFamily: Fonts.regular,
+    marginTop: 4,
+    marginBottom: 16,
   },
-  input: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16 },
-  confirmBtn: {
-    backgroundColor: Colors.primary, borderRadius: 14, paddingVertical: 15, minHeight: 52,
-    flexDirection: "row", alignItems: "center", justifyContent: "center",
-    gap: 10, marginBottom: 10,
+  fieldLabel: {
+    fontSize: 15,
+    fontFamily: Fonts.semibold,
+    color: Colors.textMuted,
+    marginBottom: 8,
+    marginLeft: 4,
   },
-  confirmBtnText: { fontSize: 16, fontFamily: Fonts.semibold, color: Colors.white },
-  cancelBtn: { paddingVertical: 12, minHeight: 48, alignItems: "center", justifyContent: "center" },
-  cancelBtnText: { fontSize: 16, color: Colors.textMuted, fontFamily: Fonts.medium },
+  input: {
+    backgroundColor: Colors.card,
+    borderRadius: Radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
+    paddingHorizontal: 12,
+    minHeight: 46,
+    fontSize: 16,
+    fontFamily: Fonts.regular,
+    color: Colors.text,
+    marginBottom: 10,
+  },
+  cancelBtn: {
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 4,
+  },
+  cancelBtnText: {
+    fontSize: 16,
+    color: Colors.textMuted,
+    fontFamily: Fonts.medium,
+  },
 });

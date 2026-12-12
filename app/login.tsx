@@ -14,14 +14,23 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { LinearGradient } from "expo-linear-gradient";
 import { BrandLogo } from "@/components/BrandLogo";
-import { PumpBoard } from "@/components/ui/PumpBoard";
-import Colors, { DayWash, FuelColors, Radius, Shadow, dayPart } from "@/constants/colors";
+import { FuelChip } from "@/components/ui/FuelTag";
+import { ListRow, Section, list } from "@/components/ui/List";
+import Colors, { Radius } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import { COMPANY_TAGLINE } from "@/constants/jamaica";
-import { Fonts } from "@/constants/type";
+import { Fonts, money } from "@/constants/type";
+import type { FuelType } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
+
+const FUELS: FuelType[] = ["Diesel", "ULSD", "Petrol 87", "Petrol 90", "Petrol 93"];
+
+const DEMO = [
+  { label: "Admin", who: "Devon Wright", icon: "settings", email: "admin@fueldepot.com", password: "admin123" },
+  { label: "Driver", who: "Reid Thompson", icon: "truck", email: "reid@fueldepot.com", password: "password123" },
+  { label: "Customer", who: "John Smith", icon: "user", email: "john@agic.com", password: "password123" },
+] as const;
 
 /** Demo role tiles only in dev, or when EXPO_PUBLIC_DEMO_ROLES=1 */
 const SHOW_DEMO_ROLES =
@@ -87,20 +96,14 @@ export default function LoginScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Logo on the time-of-day wash */}
-        <LinearGradient colors={DayWash[dayPart()]} style={[styles.logoSection, { paddingTop: topPad }]}>
-          <BrandLogo width={220} variant="wordmark" />
+        <View style={[styles.logoSection, { paddingTop: topPad }]}>
+          <BrandLogo width={200} variant="wordmark" />
           <Text style={styles.brandTagline}>{COMPANY_TAGLINE}</Text>
-          <View style={styles.stripe} accessible={false}>
-            {(["Diesel", "ULSD", "Petrol 87", "Petrol 90", "Petrol 93"] as const).map((f) => FuelColors[f].solid).map((c) => (
-              <View key={c} style={[styles.stripeBit, { backgroundColor: c }]} />
-            ))}
-          </View>
-        </LinearGradient>
+        </View>
 
         <View style={styles.content}>
         {/* Card */}
-        <View style={[styles.card, Shadow.lifted]}>
+        <View style={styles.card}>
           <Text style={styles.cardTitle}>Sign in</Text>
           <Text style={styles.cardSubtitle}>
             Enter your email and password to continue
@@ -164,69 +167,51 @@ export default function LoginScreen() {
             onPress={handleLogin}
             disabled={loading}
           >
-            {loading ? (
-              <ActivityIndicator color={Colors.white} />
-            ) : (
-              <>
-                <Text style={styles.loginBtnText}>Sign in</Text>
-                <Feather name="arrow-right" size={20} color={Colors.white} />
-              </>
-            )}
+            {loading ? <ActivityIndicator color={Colors.white} /> : <Text style={styles.loginBtnText}>Sign in</Text>}
           </Pressable>
 
           <Pressable
             style={styles.registerRow}
             onPress={() => router.push("/register")}
+            accessibilityRole="link"
           >
-            <Feather name="user-plus" size={18} color={Colors.primary} />
             <Text style={styles.registerText}>
-              New customer?{" "}
-              <Text style={styles.registerLink}>Create an account</Text>
+              New customer? <Text style={styles.registerLink}>Open an account</Text>
             </Text>
           </Pressable>
         </View>
 
-        <View style={styles.pricesSection}>
-          <PumpBoard prices={fuelPrices} />
-          <Text style={styles.pricesNote}>Prices before delivery fee and 15% GCT. Delivery Monday to Friday.</Text>
-        </View>
+        <Section
+          title="Today's prices, JMD per litre"
+          footnote="Prices before delivery fee and 15% GCT. Delivery Monday to Friday."
+          style={{ marginBottom: 8 }}
+        >
+          {FUELS.map((f, i) => (
+            <ListRow key={f} first={i === 0} dense>
+              <FuelChip fuel={f} size={28} />
+              <Text style={[list.rowTitle, { flex: 1 }]}>{f === "Diesel" ? "Diesel (ADO)" : f}</Text>
+              <Text style={list.amount}>{fuelPrices[f] > 0 ? money(fuelPrices[f]) : "Call us"}</Text>
+            </ListRow>
+          ))}
+        </Section>
 
         {SHOW_DEMO_ROLES ? (
-          <View style={styles.demoSection}>
-            <Text style={styles.demoTitle}>Demo walkthrough</Text>
-            <View style={styles.demoGrid}>
-              <Pressable style={({ pressed }) => [styles.demoBtn, pressed && styles.demoBtnPressed]} onPress={() => enterAs("admin@fueldepot.com", "admin123")}>
-                <View style={[styles.demoBtnIcon, { backgroundColor: Colors.admin + "1F" }]}>
-                  <Feather name="settings" size={20} color={Colors.admin} />
+          <Section
+            title="Demo walkthrough"
+            footnote="Demo only. Orders stay in this browser. Place one as a customer, then open Admin or Driver to work it."
+            style={{ marginBottom: 20 }}
+          >
+            {DEMO.map((d, i) => (
+              <ListRow key={d.label} first={i === 0} onPress={() => enterAs(d.email, d.password)} label={`Try the app as ${d.label}`}>
+                <Feather name={d.icon} size={20} color={Colors.textMuted} style={list.rowIcon} />
+                <View style={list.rowBody}>
+                  <Text style={list.rowTitle}>{d.label}</Text>
+                  <Text style={list.rowSub}>{d.who}</Text>
                 </View>
-                <View style={styles.demoBtnBody}>
-                  <Text style={styles.demoBtnLabel}>Admin</Text>
-                  <Text style={styles.demoBtnSub}>Devon Wright</Text>
-                </View>
-              </Pressable>
-              <Pressable style={({ pressed }) => [styles.demoBtn, pressed && styles.demoBtnPressed]} onPress={() => enterAs("reid@fueldepot.com", "password123")}>
-                <View style={[styles.demoBtnIcon, { backgroundColor: Colors.driver + "1F" }]}>
-                  <Feather name="truck" size={20} color={Colors.driver} />
-                </View>
-                <View style={styles.demoBtnBody}>
-                  <Text style={styles.demoBtnLabel}>Driver</Text>
-                  <Text style={styles.demoBtnSub}>Reid Thompson</Text>
-                </View>
-              </Pressable>
-              <Pressable style={({ pressed }) => [styles.demoBtn, pressed && styles.demoBtnPressed]} onPress={() => enterAs("john@agic.com", "password123")}>
-                <View style={[styles.demoBtnIcon, { backgroundColor: Colors.customer + "1F" }]}>
-                  <Feather name="user" size={20} color={Colors.customer} />
-                </View>
-                <View style={styles.demoBtnBody}>
-                  <Text style={styles.demoBtnLabel}>Customer</Text>
-                  <Text style={styles.demoBtnSub}>John Smith</Text>
-                </View>
-              </Pressable>
-            </View>
-            <Text style={styles.demoHint}>
-              Demo only. Orders stay in this browser. Place one as a customer, then open Admin or Driver to work it.
-            </Text>
-          </View>
+                <Feather name="chevron-right" size={18} color={Colors.textMuted} />
+              </ListRow>
+            ))}
+          </Section>
         ) : null}
         </View>
       </ScrollView>
@@ -235,188 +220,54 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  content: {
-    paddingHorizontal: 20,
-  },
-  logoSection: {
-    alignItems: "center",
-    gap: 10,
-    paddingBottom: 44,
-    paddingHorizontal: 20,
-  },
-  stripe: { flexDirection: "row", gap: 4, marginTop: 8 },
-  stripeBit: { width: 28, height: 6, borderRadius: 3 },
-  pricesSection: { marginBottom: 28, gap: 8 },
-  pricesNote: { fontSize: 13, lineHeight: 18, color: Colors.textMuted, fontFamily: Fonts.regular, paddingHorizontal: 4 },
-  brandTagline: {
-    fontSize: 15,
-    color: Colors.textMuted,
-    fontFamily: Fonts.medium,
-  },
+  container: { flex: 1, backgroundColor: Colors.background },
+  content: { paddingHorizontal: 16 },
+  logoSection: { alignItems: "center", gap: 8, paddingBottom: 24, paddingHorizontal: 20 },
+  brandTagline: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular },
   card: {
     backgroundColor: Colors.card,
-    borderRadius: Radius.xl,
+    borderRadius: Radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
     padding: 20,
-    marginTop: -24,
-    marginBottom: 24,
   },
-  cardTitle: {
-    fontSize: 24,
-    fontFamily: Fonts.bold,
-    color: Colors.text,
-    marginBottom: 4,
-  },
-  cardSubtitle: {
-    fontSize: 15,
-    lineHeight: 21,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-    marginBottom: 20,
-  },
+  cardTitle: { fontSize: 22, fontFamily: Fonts.semibold, color: Colors.text, marginBottom: 4 },
+  cardSubtitle: { fontSize: 15, lineHeight: 21, color: Colors.textMuted, fontFamily: Fonts.regular, marginBottom: 18 },
   errorBanner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
     backgroundColor: Colors.errorTint,
-    borderRadius: 12,
+    borderRadius: Radius.sm,
     padding: 12,
     marginBottom: 16,
-    borderWidth: 1,
-    borderColor: Colors.error + "40",
   },
-  errorText: {
-    fontSize: 15,
-    color: Colors.error,
-    fontFamily: Fonts.medium,
-    flex: 1,
-  },
-  fieldGroup: {
-    marginBottom: 16,
-  },
-  fieldLabel: {
-    fontSize: 15,
-    fontFamily: Fonts.semibold,
-    color: Colors.text,
-    marginBottom: 8,
-  },
+  errorText: { fontSize: 15, color: Colors.error, fontFamily: Fonts.medium, flex: 1 },
+  fieldGroup: { marginBottom: 14 },
+  fieldLabel: { fontSize: 15, fontFamily: Fonts.medium, color: Colors.text, marginBottom: 6 },
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.background,
-    borderRadius: Radius.md,
-    paddingHorizontal: 14,
-    minHeight: 52,
+    backgroundColor: Colors.card,
+    borderRadius: Radius.sm,
+    paddingHorizontal: 12,
+    minHeight: 48,
     gap: 10,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  input: {
-    flex: 1,
-    minWidth: 0,
-    color: Colors.text,
-    fontFamily: Fonts.regular,
-    fontSize: 16,
-    paddingVertical: 14,
-  },
+  input: { flex: 1, minWidth: 0, color: Colors.text, fontFamily: Fonts.regular, fontSize: 16, paddingVertical: 12 },
   loginBtn: {
     alignSelf: "stretch",
-    backgroundColor: Colors.ink,
+    backgroundColor: Colors.primary,
     borderRadius: Radius.md,
-    minHeight: 56,
-    paddingVertical: 16,
-    flexDirection: "row",
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    gap: 10,
-    marginTop: 8,
-    marginBottom: 16,
+    marginTop: 6,
   },
-  loginBtnText: {
-    fontSize: 18,
-    fontFamily: Fonts.bold,
-    color: Colors.white,
-  },
-  registerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: Colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.divider,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-  },
-  registerText: {
-    fontSize: 15,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-    flex: 1,
-  },
-  registerLink: {
-    color: Colors.primary,
-    fontFamily: Fonts.semibold,
-  },
-  demoSection: {
-    marginBottom: 20,
-  },
-  demoTitle: {
-    fontSize: 16,
-    fontFamily: Fonts.semibold,
-    color: Colors.text,
-    marginBottom: 12,
-  },
-  demoGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  demoBtn: {
-    flexGrow: 1,
-    flexBasis: "45%",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: 8,
-    backgroundColor: Colors.card,
-    borderRadius: Radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    minHeight: 64,
-    ...Shadow.card,
-  },
-  demoBtnPressed: {
-    backgroundColor: Colors.surface,
-  },
-  demoBtnIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  demoBtnBody: {
-    alignSelf: "stretch",
-  },
-  demoBtnLabel: {
-    fontSize: 16,
-    fontFamily: Fonts.semibold,
-    color: Colors.text,
-  },
-  demoBtnSub: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-    marginTop: 1,
-  },
-  demoHint: {
-    marginTop: 12,
-    fontSize: 14,
-    lineHeight: 20,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-  },
+  loginBtnText: { fontSize: 17, fontFamily: Fonts.semibold, color: Colors.white },
+  registerRow: { alignItems: "center", justifyContent: "center", minHeight: 44, marginTop: 10 },
+  registerText: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, textAlign: "center" },
+  registerLink: { color: Colors.primary, fontFamily: Fonts.semibold },
 });

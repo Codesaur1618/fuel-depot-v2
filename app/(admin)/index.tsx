@@ -1,22 +1,26 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SalesReport } from "@/components/charts/SalesReport";
-import { DayHeader } from "@/components/ui/DayHeader";
-import { DepotTankRow } from "@/components/ui/DepotTank";
+import React, { useMemo, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { FuelChip } from "@/components/ui/FuelTag";
-import { QueueRow } from "@/components/ui/QueueRow";
-import Colors, { Radius, Shadow } from "@/constants/colors";
-import { compact } from "@/constants/charts";
-import { jamaicaToday } from "@/constants/delivery";
-import { JAMAICA_PARISHES } from "@/constants/jamaica";
-import { display, Fonts, litres, money } from "@/constants/type";
-import { FuelType, Invoice, useApp } from "@/context/AppContext";
+import { InfoRow, ListRow, Section, Segmented, TopBar, list } from "@/components/ui/List";
+import { slotText, waitingText } from "@/components/ui/QueueRow";
+import Colors from "@/constants/colors";
+import { jamaicaToday, TANK_CAPACITY_LITRES } from "@/constants/delivery";
+import { Fonts, litres, money } from "@/constants/type";
+import { FuelType, Invoice, Order, useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
 
-const PARISHES = ["All", ...JAMAICA_PARISHES];
 const FUELS: FuelType[] = ["Diesel", "ULSD", "Petrol 87", "Petrol 90", "Petrol 93"];
+const fuelName = (f: FuelType) => (f === "Diesel" ? "Diesel (ADO)" : f);
+
+type Period = "week" | "month" | "year";
+const PERIODS: { value: Period; label: string }[] = [
+  { value: "week", label: "This week" },
+  { value: "month", label: "This month" },
+  { value: "year", label: "This year" },
+];
+const PREV_LABEL: Record<Period, string> = { week: "Last week", month: "Last month", year: "Last year" };
 
 function jamaicaDay(iso?: string) {
   return iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Jamaica" }) : "";
@@ -26,22 +30,38 @@ function isOverdue(inv: Invoice) {
   return inv.status === "overdue" || (inv.status === "unpaid" && new Date(inv.dueDate).getTime() < Date.now());
 }
 
-function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
-  return (
-    <View style={[styles.tile, Shadow.card]}>
-      <Text style={styles.tileLabel}>{label}</Text>
-      <Text style={[display(26), { color: tone ?? Colors.text }]} numberOfLines={1}>
-        {value}
-      </Text>
-      {sub ? <Text style={styles.tileSub}>{sub}</Text> : null}
-    </View>
-  );
+/** Start of this period (back = 0) or of an earlier one (back = 1, 2...) */
+function periodStart(p: Period, back: number): number {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  if (p === "week") {
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * back);
+  } else if (p === "month") {
+    d.setDate(1);
+    d.setMonth(d.getMonth() - back);
+  } else {
+    d.setMonth(0, 1);
+    d.setFullYear(d.getFullYear() - back);
+  }
+  return d.getTime();
 }
 
-export default function AdminDashboard() {
+function totals(orders: Order[]) {
+  return {
+    sales: orders.reduce((s, o) => s + o.totalAmount, 0),
+    litres: orders.reduce((s, o) => s + (o.litresDelivered ?? o.quantity), 0),
+    count: orders.length,
+  };
+}
+
+function Chevron() {
+  return <Feather name="chevron-right" size={18} color={Colors.textMuted} />;
+}
+
+export default function AdminOverview() {
   const { allOrders, allInvoices, inventory } = useApp();
-  const { user, allCustomers } = useAuth();
-  const [parishFilter, setParishFilter] = useState("All");
+  const { allCustomers } = useAuth();
+  const [period, setPeriod] = useState<Period>("week");
 
   const today = jamaicaToday();
   const pending = allOrders.filter((o) => o.status === "pending").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -54,193 +74,208 @@ export default function AdminDashboard() {
   const owed = open.reduce((s, i) => s + i.totalAmount, 0);
   const overdue = open.filter(isOverdue);
   const overdueAmount = overdue.reduce((s, i) => s + i.totalAmount, 0);
+  const low = inventory.filter((i) => i.stockLitres <= i.lowStockThreshold);
 
-  const filteredOrders =
-    parishFilter === "All"
-      ? allOrders
-      : allOrders.filter((o) => o.parish === parishFilter || o.deliveryAddress.toLowerCase().includes(parishFilter.toLowerCase()));
-  const fuelBreakdown = FUELS.map((ft) => {
-    const done = filteredOrders.filter((o) => o.fuelType === ft && o.status === "delivered");
-    return {
-      fuelType: ft,
-      count: done.length,
-      litres: done.reduce((s, o) => s + (o.litresDelivered ?? o.quantity), 0),
-      revenue: done.reduce((s, o) => s + o.totalAmount, 0),
+  const sales = useMemo(() => {
+    const delivered = allOrders.filter((o) => o.status === "delivered");
+    const at = (o: Order) => new Date(o.deliveredAt || o.createdAt).getTime();
+    const start = periodStart(period, 0);
+    const prevStart = periodStart(period, 1);
+    const now = delivered.filter((o) => at(o) >= start);
+    const before = delivered.filter((o) => at(o) >= prevStart && at(o) < start);
+
+    const byFuel = FUELS.map((f) => ({ fuel: f, ...totals(now.filter((o) => o.fuelType === f)) })).filter((r) => r.count);
+
+    const byClient = new Map<string, Order[]>();
+    const byParish = new Map<string, Order[]>();
+    for (const o of now) {
+      byClient.set(o.customerId, [...(byClient.get(o.customerId) ?? []), o]);
+      const parish = o.parish || o.deliveryAddress.split(",").pop()?.trim() || "Other";
+      byParish.set(parish, [...(byParish.get(parish) ?? []), o]);
+    }
+    const nameOf = (id: string, o: Order) => {
+      const c = allCustomers.find((x) => x.id === id);
+      return c ? c.company || c.name : o.customerCompany || o.customerName;
     };
-  });
-  const maxLitres = Math.max(1, ...fuelBreakdown.map((f) => f.litres));
+    const clients = [...byClient.entries()]
+      .map(([id, os]) => ({ id, name: nameOf(id, os[0]), ...totals(os) }))
+      .sort((a, b) => b.sales - a.sales)
+      .slice(0, 5);
+    const parishes = [...byParish.entries()]
+      .map(([name, os]) => ({ name, ...totals(os) }))
+      .sort((a, b) => b.litres - a.litres);
+
+    return { now: totals(now), before: totals(before), byFuel, clients, parishes };
+  }, [allOrders, allCustomers, period]);
+
+  const nothingWaiting = !pending.length && !overdue.length && !low.length;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
-      <DayHeader
-        name={user?.name?.split(" ")[0]}
-        line="The Fuel Depot, Kingston"
-        right={
-          <View style={styles.rolePill}>
-            <Feather name="shield" size={14} color={Colors.admin} />
-            <Text style={styles.roleText}>Admin</Text>
-          </View>
-        }
-      />
-
-      <View style={styles.content}>
-        {/* Queue: what needs a decision now */}
-        <View style={styles.section}>
-          <View style={styles.sectionHead}>
-            <Text style={styles.sectionTitle}>
-              {pending.length ? `${pending.length} ${pending.length === 1 ? "order" : "orders"} to confirm` : "Nothing to confirm"}
-            </Text>
-            <Pressable onPress={() => router.push("/(admin)/orders")} hitSlop={10} accessibilityRole="link">
-              <Text style={styles.link}>All orders</Text>
-            </Pressable>
-          </View>
-          {pending.length ? (
-            pending.slice(0, 3).map((o) => (
-              <QueueRow key={o.id} order={o} action="Review and assign driver" onAction={() => router.push("/(admin)/orders")} />
-            ))
-          ) : (
-            <View style={[styles.calm, Shadow.card]}>
-              <Feather name="check-circle" size={22} color={Colors.primary} />
-              <Text style={styles.calmText}>Every order has a driver. New ones land here.</Text>
-            </View>
-          )}
-        </View>
-
-        {/* Today */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Today</Text>
-          <View style={styles.tiles}>
-            <Tile label="On the road" value={String(onRoad.length)} sub={`${booked.length} booked ahead`} tone={onRoad.length ? Colors.driver : undefined} />
-            <Tile label="Delivered" value={String(deliveredToday.length)} sub={`${litres(litresToday)} litres out`} tone={Colors.primary} />
-            <Tile label="Owed to us" value={compact(owed)} sub={`JMD · ${open.length} bills`} />
-            <Tile
-              label="Overdue"
-              value={overdue.length ? compact(overdueAmount) : "0"}
-              sub={overdue.length ? `JMD · ${overdue.length} ${overdue.length === 1 ? "bill" : "bills"}` : "Nothing late"}
-              tone={overdue.length ? Colors.error : undefined}
-            />
-          </View>
-          {overdue.length ? (
-            <Pressable
-              onPress={() => router.push("/(admin)/bills")}
-              style={({ pressed }) => [styles.overdueBar, pressed && { opacity: 0.85 }]}
-              accessibilityRole="button"
-            >
-              <Feather name="alert-triangle" size={18} color={Colors.error} />
-              <Text style={styles.overdueText}>
-                Chase {overdue[0].billTo}: JMD {money(overdue[0].totalAmount)} was due {new Date(overdue[0].dueDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
-              </Text>
-              <Feather name="chevron-right" size={18} color={Colors.error} />
-            </Pressable>
+    <View style={styles.container}>
+      <TopBar title="Overview" />
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <Section title="Needs attention" style={{ marginTop: -12 }}>
+          {nothingWaiting ? (
+            <ListRow first>
+              <Feather name="check-circle" size={20} color={Colors.primary} style={list.rowIcon} />
+              <Text style={[list.rowTitle, { flex: 1 }]}>Nothing waiting</Text>
+            </ListRow>
           ) : null}
-        </View>
+          {pending.length ? (
+            <ListRow first onPress={() => router.push("/(admin)/orders")} label="Open orders to confirm">
+              <Feather name="inbox" size={20} color={Colors.accent} style={list.rowIcon} />
+              <View style={list.rowBody}>
+                <Text style={list.rowTitle}>
+                  {pending.length} {pending.length === 1 ? "order" : "orders"} to confirm
+                </Text>
+                <Text style={list.rowSub}>Oldest waiting {waitingText(pending[0].createdAt)}</Text>
+              </View>
+              <Chevron />
+            </ListRow>
+          ) : null}
+          {overdue.length ? (
+            <ListRow first={!pending.length} onPress={() => router.push("/(admin)/bills")} label="Open overdue bills">
+              <Feather name="alert-circle" size={20} color={Colors.error} style={list.rowIcon} />
+              <View style={list.rowBody}>
+                <Text style={list.rowTitle}>
+                  {overdue.length} {overdue.length === 1 ? "bill" : "bills"} overdue
+                </Text>
+                <Text style={list.rowSub} numberOfLines={1}>
+                  {overdue.length === 1 ? overdue[0].billTo : "Call to collect"}
+                </Text>
+              </View>
+              <Text style={[list.amount, { color: Colors.error }]}>{money(overdueAmount)}</Text>
+              <Chevron />
+            </ListRow>
+          ) : null}
+          {low.length ? (
+            <ListRow first={!pending.length && !overdue.length} onPress={() => router.push("/(admin)/inventory")} label="Open stock">
+              <Feather name="droplet" size={20} color={Colors.error} style={list.rowIcon} />
+              <View style={list.rowBody}>
+                <Text style={list.rowTitle}>
+                  {low.length} {low.length === 1 ? "fuel" : "fuels"} low on stock
+                </Text>
+                <Text style={list.rowSub} numberOfLines={1}>
+                  {low.map((i) => i.fuelType).join(", ")}
+                </Text>
+              </View>
+              <Chevron />
+            </ListRow>
+          ) : null}
+        </Section>
 
-        <DepotTankRow inventory={inventory} href="/(admin)/inventory" />
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Sales</Text>
-          <SalesReport orders={allOrders} customers={allCustomers} />
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Delivered by parish</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.parishScroll} contentContainerStyle={styles.parishRow}>
-            {PARISHES.map((p) => (
-              <Pressable
-                key={p}
-                style={[styles.parishTab, parishFilter === p && styles.parishTabActive]}
-                onPress={() => setParishFilter(p)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: parishFilter === p }}
-              >
-                <Text style={[styles.parishTabText, parishFilter === p && styles.parishTabTextActive]}>{p}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-          <View style={[styles.fuelCard, Shadow.card]}>
-            {fuelBreakdown.every((f) => f.count === 0) ? (
-              <Text style={styles.empty}>No deliveries to {parishFilter} yet.</Text>
-            ) : (
-              fuelBreakdown.map((fb) => (
-                <View key={fb.fuelType} style={styles.fuelRow}>
-                  <FuelChip fuel={fb.fuelType} size={32} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                    <View style={styles.fuelTop}>
-                      <Text style={styles.fuelName}>{fb.fuelType === "Diesel" ? "Diesel (ADO)" : fb.fuelType}</Text>
-                      <Text style={styles.fuelLitres}>{litres(fb.litres)} L</Text>
-                    </View>
-                    <View style={styles.barTrack}>
-                      <View style={[styles.barFill, { width: `${(fb.litres / maxLitres) * 100}%` }]} />
-                    </View>
-                    <Text style={styles.fuelSub}>
-                      {fb.count} drops{fb.revenue > 0 ? ` · JMD ${compact(fb.revenue)}` : ""}
-                    </Text>
-                  </View>
+        {pending.length ? (
+          <Section title="To confirm">
+            {pending.slice(0, 3).map((o, i) => (
+              <ListRow key={o.id} first={i === 0} onPress={() => router.push(`/order/${o.id}`)} label={`Open order ${o.orderNumber}`}>
+                <FuelChip fuel={o.fuelType} size={36} />
+                <View style={list.rowBody}>
+                  <Text style={list.rowTitle} numberOfLines={1}>
+                    {o.customerCompany || o.customerName}
+                  </Text>
+                  <Text style={list.rowSub} numberOfLines={1}>
+                    {litres(o.quantity)} L · {slotText(o)}
+                  </Text>
                 </View>
-              ))
-            )}
-          </View>
+                <Text style={list.amount}>{money(o.totalAmount)}</Text>
+              </ListRow>
+            ))}
+          </Section>
+        ) : null}
+
+        <Section title="Today">
+          <InfoRow first label="On the road" value={`${onRoad.length} · ${booked.length} booked ahead`} />
+          <InfoRow label="Delivered today" value={`${deliveredToday.length} · ${litres(litresToday)} L`} />
+          <InfoRow label={`Owed to us (${open.length} bills)`} value={`JMD ${money(owed)}`} />
+        </Section>
+
+        <Section title="Stock">
+          {FUELS.map((f, i) => {
+            const item = inventory.find((x) => x.fuelType === f);
+            const stock = item?.stockLitres ?? 0;
+            const cap = TANK_CAPACITY_LITRES[f] ?? 10000;
+            const isLow = !item || stock <= item.lowStockThreshold;
+            return (
+              <ListRow key={f} first={i === 0} dense onPress={() => router.push("/(admin)/inventory")} label={`${f} stock`}>
+                <FuelChip fuel={f} size={30} />
+                <Text style={[list.rowTitle, { flex: 1 }]}>{fuelName(f)}</Text>
+                <Text style={[list.amount, isLow && { color: Colors.error }]}>{stock > 0 ? `${litres(stock)} L` : "Empty"}</Text>
+                <Text style={styles.pct}>{Math.round((Math.min(stock, cap) / cap) * 100)}%</Text>
+              </ListRow>
+            );
+          })}
+        </Section>
+
+        <View style={{ marginTop: 28 }}>
+          <Segmented options={PERIODS} value={period} onChange={setPeriod} />
         </View>
-      </View>
-    </ScrollView>
+        <Section
+          title="Sales"
+          footnote={`${PREV_LABEL[period]}: JMD ${money(sales.before.sales)} from ${sales.before.count} deliveries. Counts delivered orders only.`}
+          style={{ marginTop: -14 }}
+        >
+          <InfoRow first label="Sales" value={`JMD ${money(sales.now.sales)}`} bold />
+          <InfoRow label="Deliveries" value={String(sales.now.count)} />
+          <InfoRow label="Litres" value={`${litres(sales.now.litres)} L`} />
+        </Section>
+
+        {sales.byFuel.length ? (
+          <Section title="By fuel">
+            {sales.byFuel.map((r, i) => (
+              <ListRow key={r.fuel} first={i === 0} dense>
+                <FuelChip fuel={r.fuel} size={30} />
+                <View style={list.rowBody}>
+                  <Text style={list.rowTitle}>{fuelName(r.fuel)}</Text>
+                  <Text style={list.rowSub}>
+                    {r.count} {r.count === 1 ? "drop" : "drops"} · {litres(r.litres)} L
+                  </Text>
+                </View>
+                <Text style={list.amount}>{money(r.sales)}</Text>
+              </ListRow>
+            ))}
+          </Section>
+        ) : null}
+
+        {sales.clients.length ? (
+          <Section title="Top clients">
+            {sales.clients.map((c, i) => (
+              <ListRow key={c.id} first={i === 0} dense>
+                <View style={list.rowBody}>
+                  <Text style={list.rowTitle} numberOfLines={1}>
+                    {c.name}
+                  </Text>
+                  <Text style={list.rowSub}>
+                    {c.count} {c.count === 1 ? "delivery" : "deliveries"}
+                  </Text>
+                </View>
+                <Text style={list.amount}>{money(c.sales)}</Text>
+              </ListRow>
+            ))}
+          </Section>
+        ) : null}
+
+        {sales.parishes.length ? (
+          <Section title="By parish">
+            {sales.parishes.map((p, i) => (
+              <ListRow key={p.name} first={i === 0} dense>
+                <View style={list.rowBody}>
+                  <Text style={list.rowTitle}>{p.name}</Text>
+                  <Text style={list.rowSub}>
+                    {p.count} {p.count === 1 ? "drop" : "drops"} · {litres(p.litres)} L
+                  </Text>
+                </View>
+                <Text style={list.amount}>{money(p.sales)}</Text>
+              </ListRow>
+            ))}
+          </Section>
+        ) : null}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  content: { paddingHorizontal: 16, gap: 26, marginTop: -6 },
-  section: { gap: 12 },
-  sectionHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 8 },
-  sectionTitle: { fontSize: 19, fontFamily: Fonts.bold, color: Colors.text, paddingHorizontal: 4 },
-  link: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.primary },
-  rolePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: Colors.card,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  roleText: { fontSize: 14, fontFamily: Fonts.bold, color: Colors.admin },
-  calm: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 16 },
-  calmText: { flex: 1, fontSize: 15, fontFamily: Fonts.medium, color: Colors.text },
-
-  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  tile: { width: "46%", flexGrow: 1, backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 14, gap: 2 },
-  tileLabel: { fontSize: 13, fontFamily: Fonts.semibold, color: Colors.textMuted, textTransform: "uppercase", letterSpacing: 0.5 },
-  tileSub: { fontSize: 13, fontFamily: Fonts.regular, color: Colors.textMuted },
-  overdueBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: Colors.errorTint,
-    borderRadius: Radius.md,
-    padding: 14,
-  },
-  overdueText: { flex: 1, fontSize: 14, fontFamily: Fonts.medium, color: Colors.error },
-
-  parishScroll: { marginHorizontal: -16 },
-  parishRow: { gap: 8, paddingHorizontal: 16 },
-  parishTab: {
-    paddingHorizontal: 16,
-    minHeight: 42,
-    borderRadius: 999,
-    justifyContent: "center",
-    backgroundColor: Colors.card,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-  },
-  parishTabActive: { backgroundColor: Colors.ink, borderColor: Colors.ink },
-  parishTabText: { fontSize: 15, color: Colors.text, fontFamily: Fonts.medium },
-  parishTabTextActive: { color: Colors.white, fontFamily: Fonts.semibold },
-  fuelCard: { backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 16, gap: 16 },
-  fuelRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  fuelTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
-  fuelName: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.text },
-  fuelLitres: { fontSize: 15, fontFamily: Fonts.bold, color: Colors.text },
-  fuelSub: { fontSize: 13, fontFamily: Fonts.regular, color: Colors.textMuted },
-  barTrack: { height: 8, borderRadius: 4, backgroundColor: Colors.neutralTint, overflow: "hidden" },
-  barFill: { height: "100%", borderRadius: 4, backgroundColor: Colors.ink },
-  empty: { fontSize: 15, fontFamily: Fonts.regular, color: Colors.textMuted, textAlign: "center", paddingVertical: 12 },
+  content: { padding: 16, paddingBottom: 120 },
+  pct: { width: 44, textAlign: "right", fontSize: 14, fontFamily: Fonts.regular, color: Colors.textMuted, fontVariant: ["tabular-nums"] },
 });

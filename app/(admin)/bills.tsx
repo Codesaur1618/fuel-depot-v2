@@ -1,208 +1,138 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import {
-  FlatList,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EmptyState } from "@/components/ui/EmptyState";
-import Colors, { Shadow } from "@/constants/colors";
-import { Fonts } from "@/constants/type";
+import { InfoRow, ListRow, Section, Segmented, TopBar, list } from "@/components/ui/List";
+import Colors, { Radius } from "@/constants/colors";
+import { Fonts, money } from "@/constants/type";
 import { useApp, Invoice } from "@/context/AppContext";
-import { useAuth } from "@/context/AuthContext";
 
-function formatCurrency(n: number) {
-  return `JMD ${n.toLocaleString("en-JM", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-function formatDate(d: string) {
-  return new Date(d).toLocaleDateString("en-JM", { month: "short", day: "numeric", year: "numeric" });
-}
-
-const STATUS_FILTERS: { label: string; value: Invoice["status"] | "all" }[] = [
-  { label: "All", value: "all" },
-  { label: "Unpaid", value: "unpaid" },
+type Filter = "open" | "overdue" | "paid" | "all";
+const FILTERS: { label: string; value: Filter }[] = [
+  { label: "To collect", value: "open" },
   { label: "Overdue", value: "overdue" },
   { label: "Paid", value: "paid" },
+  { label: "All", value: "all" },
 ];
 
-const STATUS_COLORS: Record<string, string> = {
-  unpaid: Colors.accent,
-  overdue: Colors.error,
-  paid: Colors.primary,
-  draft: Colors.operator,
-  voided: Colors.textMuted,
-};
+function dayText(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
 
-const STATUS_BG: Record<string, string> = {
-  unpaid: Colors.accent + "1F",
-  overdue: Colors.errorTint,
-  paid: Colors.primaryTint,
-  draft: Colors.operator + "1F",
-  voided: Colors.divider,
-};
+function isOverdue(inv: Invoice): boolean {
+  if (inv.status === "overdue") return true;
+  return inv.status === "unpaid" && !!inv.dueDate && new Date(inv.dueDate).getTime() < Date.now();
+}
 
-function InvoiceCard({ invoice }: { invoice: Invoice }) {
-  const { allOrders } = useApp();
-  const { allCustomers } = useAuth();
+/** Status in words, so it never relies on colour alone */
+function statusLine(inv: Invoice): { text: string; color: string } {
+  if (inv.status === "paid") return { text: `Paid${inv.paidAt ? " " + dayText(inv.paidAt) : ""}`, color: Colors.textMuted };
+  if (isOverdue(inv)) return { text: `Overdue since ${dayText(inv.dueDate)}`, color: Colors.error };
+  return { text: `Due ${dayText(inv.dueDate)}`, color: Colors.textMuted };
+}
 
-  const order = allOrders.find((o) => o.id === invoice.orderId);
-  const customer = allCustomers.find((c) => c.id === invoice.customerId);
+/** "Petrol 87 – Main Street, Ocho Rios" -> "Petrol 87" */
+function fuelOf(inv: Invoice): string {
+  const d = inv.items[0]?.description ?? "";
+  return d.split(" – ")[0] || "";
+}
 
-  const isOverdue = invoice.status === "unpaid" && new Date(invoice.dueDate) < new Date();
-  const displayStatus = isOverdue && invoice.status === "unpaid" ? "overdue" : invoice.status;
-
+function BillRow({ invoice, first, last }: { invoice: Invoice; first: boolean; last: boolean }) {
+  const status = statusLine(invoice);
+  const fuel = fuelOf(invoice);
   return (
-    <Pressable
-      style={({ pressed }) => [styles.invoiceCard, displayStatus === "overdue" && styles.cardOverdue, pressed && { opacity: 0.8 }]}
-      onPress={() => router.push(`/invoice/${invoice.id}`)}
-    >
-      <View style={styles.cardTop}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.invoiceNum}>{invoice.invoiceNumber}</Text>
-          <Text style={styles.billTo}>{invoice.billTo}</Text>
-          {customer && (
-            <Text style={styles.custName}>{customer.name}</Text>
-          )}
-        </View>
-        <View style={[styles.statusBadge, { backgroundColor: STATUS_BG[displayStatus] }]}>
-          <Text style={[styles.statusText, { color: STATUS_COLORS[displayStatus] }]}>
-            {displayStatus.charAt(0).toUpperCase() + displayStatus.slice(1)}
+    <View style={[list.item, first && list.itemFirst, last && list.itemLast]}>
+      <ListRow first={first} onPress={() => router.push(`/invoice/${invoice.id}`)} label={`Open bill ${invoice.invoiceNumber}`}>
+        <View style={list.rowBody}>
+          <Text style={list.rowTitle} numberOfLines={1}>
+            {invoice.billTo}
           </Text>
+          <Text style={list.rowSub} numberOfLines={1}>
+            {invoice.invoiceNumber}
+            {fuel ? ` · ${fuel}` : ""}
+          </Text>
+          <Text style={[list.rowSub, { color: status.color }]}>{status.text}</Text>
         </View>
-      </View>
-
-      <View style={styles.cardMid}>
-        <View style={styles.metaItem}>
-          <Feather name="calendar" size={15} color={Colors.textMuted} />
-          <Text style={styles.metaText}>Issued {formatDate(invoice.date)}</Text>
-        </View>
-        {invoice.status !== "paid" && (
-          <View style={styles.metaItem}>
-            <Feather name="clock" size={15} color={isOverdue ? Colors.error : Colors.textMuted} />
-            <Text style={[styles.metaText, isOverdue && { color: Colors.error }]}>
-              Due {formatDate(invoice.dueDate)}
-            </Text>
-          </View>
-        )}
-        {order && (
-          <View style={styles.metaItem}>
-            <Feather name="droplet" size={15} color={Colors.textMuted} />
-            <Text style={styles.metaText}>{order.fuelType} · {order.quantity.toFixed(0)}L</Text>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.cardBottom}>
-        <Text style={styles.amount}>{formatCurrency(invoice.totalAmount)}</Text>
-        <View style={styles.cardActions}>
-          {invoice.status !== "paid" && invoice.status !== "voided" && invoice.status !== "draft" && (
-            <Pressable
-              style={({ pressed }) => [styles.payBtn, pressed && { opacity: 0.75 }]}
-              onPress={(e) => {
-                e.stopPropagation();
-                router.push(`/invoice/${invoice.id}`);
-              }}
-            >
-              <Feather name="check" size={16} color={Colors.white} />
-              <Text style={styles.payBtnText}>Record payment</Text>
-            </Pressable>
-          )}
-          <Feather name="chevron-right" size={18} color={Colors.textMuted} />
-        </View>
-      </View>
-    </Pressable>
+        <Text style={list.amount}>{money(invoice.totalAmount)}</Text>
+        <Feather name="chevron-right" size={20} color={Colors.textMuted} />
+      </ListRow>
+    </View>
   );
 }
 
-export default function BillsScreen() {
-  const insets = useSafeAreaInsets();
+export default function AdminBillsScreen() {
   const { allInvoices } = useApp();
-  const [filter, setFilter] = useState<Invoice["status"] | "all">("all");
+  const [filter, setFilter] = useState<Filter>("open");
+  const [search, setSearch] = useState("");
 
-  const topPad = insets.top + 16;
-
-  const now = new Date();
   const visible = allInvoices.filter((i) => i.status !== "draft" && i.status !== "voided");
-  const enriched = visible.map((inv) => ({
-    ...inv,
-    effectiveStatus:
-      inv.status === "unpaid" && new Date(inv.dueDate) < now ? "overdue" : inv.status,
-  }));
+  const open = visible.filter((i) => i.status === "unpaid" || i.status === "overdue");
+  const overdue = open.filter(isOverdue);
+  const paid = visible.filter((i) => i.status === "paid");
+  const sum = (xs: Invoice[]) => xs.reduce((s, i) => s + i.totalAmount, 0);
 
-  const filtered =
-    filter === "all"
-      ? enriched
-      : enriched.filter((i) => i.effectiveStatus === filter);
-
-  const totalUnpaid = visible
-    .filter((i) => i.status === "unpaid" || i.status === "overdue")
-    .reduce((s, i) => s + i.totalAmount, 0);
-  const overdueCount = enriched.filter((i) => i.effectiveStatus === "overdue").length;
-  const paidTotal = visible.filter((i) => i.status === "paid").reduce((s, i) => s + i.totalAmount, 0);
+  const q = search.trim().toLowerCase();
+  const filtered = visible
+    .filter((i) => {
+      const matchStatus =
+        filter === "all" ? true : filter === "open" ? open.includes(i) : filter === "overdue" ? isOverdue(i) : i.status === "paid";
+      const matchSearch = !q || i.invoiceNumber.toLowerCase().includes(q) || i.billTo.toLowerCase().includes(q);
+      return matchStatus && matchSearch;
+    })
+    .sort((a, b) => (filter === "open" ? a.dueDate.localeCompare(b.dueDate) : b.date.localeCompare(a.date)));
 
   return (
     <View style={styles.container}>
+      <TopBar title="Bills" />
       <FlatList
         data={filtered}
         keyExtractor={(i) => i.id}
-        contentContainerStyle={[styles.content, { paddingTop: topPad, paddingBottom: 120 }]}
+        renderItem={({ item, index }) => <BillRow invoice={item} first={index === 0} last={index === filtered.length - 1} />}
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          <>
-            <View style={styles.header}>
-              <Text style={styles.heading}>Bills & invoices</Text>
-              <View style={styles.headerRight}>
-                <Text style={styles.totalCount}>{allInvoices.length} total</Text>
+          <View style={{ marginBottom: 16 }}>
+            <Section style={{ marginBottom: 16 }}>
+              <InfoRow first label={`To collect (${open.length})`} value={`JMD ${money(sum(open))}`} bold />
+              {overdue.length ? (
+                <ListRow dense onPress={() => setFilter("overdue")} label="Show overdue bills">
+                  <Text style={[list.infoLabel, { color: Colors.error, flex: 1 }]}>Overdue ({overdue.length})</Text>
+                  <Text style={[list.amount, { color: Colors.error }]}>JMD {money(sum(overdue))}</Text>
+                </ListRow>
+              ) : null}
+              <InfoRow label={`Collected (${paid.length})`} value={`JMD ${money(sum(paid))}`} />
+            </Section>
+            <View style={{ gap: 12 }}>
+              <View style={styles.search}>
+                <Feather name="search" size={18} color={Colors.textMuted} />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Search bill number or client"
+                  placeholderTextColor={Colors.textMuted}
+                  value={search}
+                  onChangeText={setSearch}
+                  accessibilityLabel="Search bills"
+                />
+                {search ? (
+                  <Pressable onPress={() => setSearch("")} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search">
+                    <Feather name="x" size={18} color={Colors.text} />
+                  </Pressable>
+                ) : null}
               </View>
+              <Segmented options={FILTERS} value={filter} onChange={setFilter} />
             </View>
-
-            <View style={styles.summaryRow}>
-              <View style={[styles.summaryCard, { borderColor: Colors.error + "40" }]}>
-                <Feather name="alert-circle" size={20} color={Colors.error} />
-                <Text style={styles.summaryValue}>{formatCurrency(totalUnpaid)}</Text>
-                <Text style={styles.summaryLabel}>Outstanding</Text>
-              </View>
-              <View style={[styles.summaryCard, { borderColor: Colors.primary + "40" }]}>
-                <Feather name="check-circle" size={20} color={Colors.primary} />
-                <Text style={styles.summaryValue}>{formatCurrency(paidTotal)}</Text>
-                <Text style={styles.summaryLabel}>Collected</Text>
-              </View>
-            </View>
-
-            {overdueCount > 0 && (
-              <View style={styles.overdueAlert}>
-                <Feather name="alert-triangle" size={16} color={Colors.error} />
-                <Text style={styles.overdueAlertText}>
-                  {overdueCount} invoice{overdueCount > 1 ? "s" : ""} are overdue
-                </Text>
-              </View>
-            )}
-
-            <View style={styles.filterRow}>
-              {STATUS_FILTERS.map((f) => (
-                <Pressable
-                  key={f.value}
-                  style={[styles.filterTab, filter === f.value && styles.filterTabActive]}
-                  onPress={() => setFilter(f.value)}
-                >
-                  <Text style={[styles.filterTabText, filter === f.value && styles.filterTabTextActive]}>
-                    {f.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </>
+          </View>
         }
-        renderItem={({ item }) => <InvoiceCard invoice={item} />}
         ListEmptyComponent={
-          <EmptyState icon="file-text" title="No bills here" subtitle="A bill is made when an order is confirmed. Try another filter or clear the search." />
+          <EmptyState
+            icon="file-text"
+            title={filter === "open" && !q ? "Nothing to collect" : "No bills here"}
+            subtitle="A bill is made when an order is confirmed. Open one to record a payment."
+          />
         }
+        ListFooterComponent={filtered.length ? <Text style={list.footnote}>Open a bill to record a payment.</Text> : null}
       />
     </View>
   );
@@ -210,61 +140,17 @@ export default function BillsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  content: { paddingHorizontal: 20 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 16 },
-  heading: { fontSize: 28, fontFamily: Fonts.bold, color: Colors.text, flexShrink: 1 },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 8 },
-  totalCount: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular },
-  summaryRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
-  summaryCard: {
-    flex: 1, backgroundColor: Colors.card, borderRadius: 16, padding: 14,
-    alignItems: "center", gap: 6, ...Shadow.card,
+  content: { padding: 16, paddingBottom: 120 },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: Colors.card,
+    borderRadius: Radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
+    paddingHorizontal: 12,
+    minHeight: 44,
   },
-  summaryValue: { fontSize: 16, fontFamily: Fonts.bold, color: Colors.text, textAlign: "center" },
-  summaryLabel: { fontSize: 14, color: Colors.textMuted, fontFamily: Fonts.medium },
-  overdueAlert: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: Colors.errorTint, borderRadius: 14, padding: 14,
-    borderWidth: 1, borderColor: Colors.error + "40", marginBottom: 14,
-  },
-  overdueAlertText: { fontSize: 15, color: Colors.error, fontFamily: Fonts.semibold, flexShrink: 1 },
-  filterRow: { flexDirection: "row", gap: 8, marginBottom: 16, flexWrap: "wrap" },
-  filterTab: {
-    paddingHorizontal: 16, paddingVertical: 10, minHeight: 44, borderRadius: 999, justifyContent: "center",
-    backgroundColor: Colors.card, borderWidth: 1.5, borderColor: Colors.border,
-  },
-  filterTabActive: { backgroundColor: Colors.ink, borderColor: Colors.ink },
-  filterTabText: { fontSize: 15, color: Colors.text, fontFamily: Fonts.medium },
-  filterTabTextActive: { color: Colors.white, fontFamily: Fonts.semibold },
-  invoiceCard: {
-    backgroundColor: Colors.card, borderRadius: 20, padding: 16,
-    marginBottom: 12, ...Shadow.card,
-  },
-  cardOverdue: { borderLeftWidth: 4, borderLeftColor: Colors.error },
-  cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 10 },
-  invoiceNum: { fontSize: 17, fontFamily: Fonts.bold, color: Colors.text },
-  billTo: { fontSize: 15, color: Colors.text, fontFamily: Fonts.medium, marginTop: 2 },
-  custName: { fontSize: 14, color: Colors.textMuted, fontFamily: Fonts.regular, marginTop: 2 },
-  statusBadge: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
-  statusText: { fontSize: 13, fontFamily: Fonts.semibold },
-  cardMid: { flexDirection: "row", gap: 14, flexWrap: "wrap", marginBottom: 10 },
-  metaItem: { flexDirection: "row", alignItems: "center", gap: 6 },
-  metaText: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular },
-  cardBottom: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12,
-    borderTopWidth: 1, borderTopColor: Colors.divider, paddingTop: 12,
-  },
-  amount: { fontSize: 16, fontFamily: Fonts.bold, color: Colors.text, flexShrink: 1 },
-  cardActions: { flexDirection: "row", alignItems: "center", gap: 8 },
-  payBtn: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
-    backgroundColor: Colors.primary, borderRadius: 12,
-    paddingHorizontal: 14, paddingVertical: 10, minHeight: 44,
-  },
-  payBtnText: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.white },
-  emptyCard: {
-    backgroundColor: Colors.card, borderRadius: 16, padding: 40,
-    alignItems: "center", gap: 12, borderWidth: 1, borderColor: Colors.border, marginTop: 20,
-  },
-  emptyText: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 16, fontFamily: Fonts.regular, color: Colors.text, paddingVertical: 10 },
 });
