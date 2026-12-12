@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/BrandLogo";
 import { SkeletonScreen } from "@/components/motion/Skeleton";
 import { FuelChip } from "@/components/ui/FuelTag";
+import { ListRow } from "@/components/ui/List";
 import Colors, { Radius } from "@/constants/colors";
 import { deliveryDates } from "@/constants/delivery";
 import { TIME_WINDOWS, feeForParish, parishFromAddress } from "@/constants/jamaica";
@@ -54,31 +55,6 @@ function whenLine(order: Order): string {
   if (!order.requestedDate) return "";
   const hours = order.timeWindow ? `, ${TIME_WINDOWS[order.timeWindow].label.toLowerCase()}` : "";
   return `${shortDay(order.requestedDate)}${hours}`;
-}
-
-function Row({
-  children,
-  onPress,
-  first,
-  label,
-}: {
-  children: React.ReactNode;
-  onPress?: () => void;
-  first?: boolean;
-  label?: string;
-}) {
-  const body = <View style={[styles.row, !first && styles.rowLine]}>{children}</View>;
-  if (!onPress) return body;
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => pressed && { backgroundColor: Colors.surface }}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      {body}
-    </Pressable>
-  );
 }
 
 export default function HomeScreen() {
@@ -140,7 +116,7 @@ export default function HomeScreen() {
           <>
             <Text style={styles.sectionTitle}>Current order</Text>
             <View style={styles.group}>
-              <Row first onPress={() => router.push(`/order/${live.id}`)} label={`Open order ${live.orderNumber}`}>
+              <ListRow first onPress={() => router.push(`/order/${live.id}`)} label={`Open order ${live.orderNumber}`}>
                 <FuelChip fuel={live.fuelType} size={36} />
                 <View style={styles.rowBody}>
                   <Text style={styles.rowTitle}>
@@ -152,9 +128,9 @@ export default function HomeScreen() {
                   </Text>
                 </View>
                 <Feather name="chevron-right" size={20} color={Colors.textMuted} />
-              </Row>
+              </ListRow>
               {live.driverName ? (
-                <Row>
+                <ListRow>
                   <Feather name="truck" size={20} color={Colors.textMuted} style={styles.rowIcon} />
                   <View style={styles.rowBody}>
                     <Text style={styles.rowTitle}>{live.driverName}</Text>
@@ -171,7 +147,7 @@ export default function HomeScreen() {
                       <Text style={styles.callText}>Call</Text>
                     </Pressable>
                   ) : null}
-                </Row>
+                </ListRow>
               ) : null}
             </View>
           </>
@@ -179,7 +155,7 @@ export default function HomeScreen() {
 
         <Text style={styles.sectionTitle}>Bills</Text>
         <View style={styles.group}>
-          <Row first onPress={() => router.push("/(tabs)/invoices")} label="Open bills">
+          <ListRow first onPress={() => router.push("/(tabs)/invoices")} label="Open bills">
             <View style={styles.rowBody}>
               <Text style={styles.rowTitle}>
                 {toPay.length === 0 ? "All paid" : `${toPay.length} to pay`}
@@ -190,13 +166,13 @@ export default function HomeScreen() {
             </View>
             {toPay.length > 0 ? <Text style={styles.amount}>JMD {money(owed)}</Text> : null}
             <Feather name="chevron-right" size={20} color={Colors.textMuted} />
-          </Row>
+          </ListRow>
         </View>
 
         <Text style={styles.sectionTitle}>Prices today</Text>
         <View style={styles.group}>
           {FUELS.map((fuel, i) => (
-            <Row key={fuel} first={i === 0}>
+            <ListRow key={fuel} first={i === 0}>
               <FuelChip fuel={fuel} size={30} />
               <Text style={[styles.rowTitle, styles.rowBody]}>{fuelName(fuel)}</Text>
               {fuelPrices[fuel] > 0 ? (
@@ -204,7 +180,7 @@ export default function HomeScreen() {
               ) : (
                 <Text style={styles.rowSub}>Call for price</Text>
               )}
-            </Row>
+            </ListRow>
           ))}
         </View>
         <Text style={styles.footnote}>JMD per litre, before delivery and GCT</Text>
@@ -262,8 +238,6 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     overflow: "hidden",
   },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 10 },
-  rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
   rowIcon: { width: 36, textAlign: "center" },
   rowBody: { flex: 1, minWidth: 0 },
   rowTitle: { fontSize: 16, fontFamily: Fonts.medium, color: Colors.text },

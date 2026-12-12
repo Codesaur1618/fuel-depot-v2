@@ -40,7 +40,7 @@ function RootLayoutNav() {
       <Stack.Screen name="(delivery)" options={{ headerShown: false }} />
       <Stack.Screen name="order/new" options={{ ...HEADER, title: "New order", presentation: "modal" }} />
       <Stack.Screen name="order/[id]" options={{ ...HEADER, title: "Order" }} />
-      <Stack.Screen name="invoice/[id]" options={{ ...HEADER, title: "Invoice" }} />
+      <Stack.Screen name="invoice/[id]" options={{ ...HEADER, title: "Bill" }} />
       <Stack.Screen name="+not-found" options={{ ...HEADER, title: "Not found" }} />
     </Stack>
   );

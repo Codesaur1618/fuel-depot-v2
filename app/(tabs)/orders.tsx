@@ -1,20 +1,17 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SkeletonList } from "@/components/motion/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { FilterChip } from "@/components/ui/FilterChip";
 import { FuelChip } from "@/components/ui/FuelTag";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import Colors, { FuelColors, Shadow } from "@/constants/colors";
-import { requestedWindowText } from "@/constants/jamaica";
+import { ListRow, Segmented, TopBar, list } from "@/components/ui/List";
+import Colors, { Radius } from "@/constants/colors";
 import { Fonts, litres, money } from "@/constants/type";
-import { Order, useApp } from "@/context/AppContext";
+import { Order, OrderStatus, useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
 
-type Filter = "all" | "active" | "delivered" | "cancelled";
+type Filter = "active" | "delivered" | "cancelled" | "all";
 
 const FILTERS: { label: string; value: Filter }[] = [
   { label: "All", value: "all" },
@@ -23,6 +20,14 @@ const FILTERS: { label: string; value: Filter }[] = [
   { label: "Cancelled", value: "cancelled" },
 ];
 
+const STATUS: Record<OrderStatus, { text: string; color: string }> = {
+  pending: { text: "Waiting", color: Colors.accent },
+  confirmed: { text: "Confirmed", color: Colors.primary },
+  in_transit: { text: "On the way", color: Colors.primary },
+  delivered: { text: "Delivered", color: Colors.textMuted },
+  cancelled: { text: "Cancelled", color: Colors.error },
+};
+
 function matchesFilter(order: Order, filter: Filter): boolean {
   if (filter === "all") return true;
   if (filter === "active")
@@ -30,53 +35,39 @@ function matchesFilter(order: Order, filter: Filter): boolean {
   return order.status === filter;
 }
 
-function OrderRow({ order }: { order: Order }) {
-  const when = requestedWindowText(order.requestedDate, order.timeWindow);
-  const placed = new Date(order.createdAt).toLocaleDateString("en-GB", {
+function dayText(order: Order): string {
+  const iso = order.status === "delivered" && order.deliveredAt ? order.deliveredAt : order.requestedDate || order.createdAt;
+  return new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString("en-GB", {
+    weekday: "short",
     day: "numeric",
     month: "short",
-    year: "numeric",
   });
+}
+
+function OrderRow({ order, first, last }: { order: Order; first: boolean; last: boolean }) {
+  const s = STATUS[order.status];
   return (
-    <Pressable
-      style={({ pressed }) => [styles.row, Shadow.card, { borderLeftColor: FuelColors[order.fuelType].solid }, pressed && { opacity: 0.85 }]}
-      onPress={() => router.push(`/order/${order.id}`)}
-      accessibilityRole="button"
-    >
-      <View style={styles.rowTop}>
-        <FuelChip fuel={order.fuelType} size={38} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.rowTitle}>
-            {litres(order.quantity)} litres of {order.fuelType === "Diesel" ? "ADO" : order.fuelType}
+    <View style={[list.item, first && list.itemFirst, last && list.itemLast]}>
+      <ListRow first={first} onPress={() => router.push(`/order/${order.id}`)} label={`Open order ${order.orderNumber}`}>
+        <FuelChip fuel={order.fuelType} size={36} />
+        <View style={list.rowBody}>
+          <Text style={list.rowTitle}>
+            {litres(order.quantity)} L {order.fuelType === "Diesel" ? "Diesel (ADO)" : order.fuelType}
           </Text>
-          <Text style={styles.small}>
-            {order.orderNumber}, placed {placed}
+          <Text style={list.rowSub}>
+            {order.orderNumber} · {dayText(order)}
           </Text>
         </View>
-        <StatusBadge status={order.status} />
-      </View>
-      <View style={styles.meta}>
-        <Feather name="map-pin" size={15} color={Colors.textMuted} />
-        <Text style={styles.small} numberOfLines={1}>
-          {order.deliveryAddress}
-        </Text>
-      </View>
-      {when ? (
-        <View style={styles.meta}>
-          <Feather name="calendar" size={15} color={Colors.textMuted} />
-          <Text style={styles.small}>{when}</Text>
+        <View style={styles.right}>
+          <Text style={list.amount}>{money(order.totalAmount)}</Text>
+          <Text style={[styles.status, { color: s.color }]}>{s.text}</Text>
         </View>
-      ) : null}
-      <View style={styles.rowBottom}>
-        <Text style={styles.amount}>JMD {money(order.totalAmount)}</Text>
-        <Feather name="chevron-right" size={20} color={Colors.text} />
-      </View>
-    </Pressable>
+      </ListRow>
+    </View>
   );
 }
 
 export default function OrdersScreen() {
-  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { getCustomerOrders, isLoading } = useApp();
   const [filter, setFilter] = useState<Filter>("all");
@@ -95,58 +86,48 @@ export default function OrdersScreen() {
 
   return (
     <View style={styles.container}>
+      <TopBar
+        title="Orders"
+        right={
+          <Pressable
+            style={({ pressed }) => [list.pillBtn, pressed && { opacity: 0.7 }]}
+            onPress={() => router.push("/order/new")}
+            accessibilityRole="button"
+            accessibilityLabel="New order"
+          >
+            <Feather name="plus" size={16} color={Colors.primary} />
+            <Text style={list.pillText}>New</Text>
+          </Pressable>
+        }
+      />
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <OrderRow order={item} />}
-        ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 20, paddingBottom: 120 }]}
+        renderItem={({ item, index }) => (
+          <OrderRow order={item} first={index === 0} last={index === filtered.length - 1} />
+        )}
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          <View style={{ gap: 14, marginBottom: 16 }}>
-            <View style={styles.header}>
-              <Text style={styles.title}>Orders</Text>
-              <Pressable
-                style={({ pressed }) => [styles.newBtn, pressed && { opacity: 0.85 }]}
-                onPress={() => router.push("/order/new")}
-                accessibilityRole="button"
-              >
-                <Feather name="plus" size={18} color={Colors.onPrimary} />
-                <Text style={styles.newBtnText}>New order</Text>
-              </Pressable>
-            </View>
+          <View style={{ gap: 12, marginBottom: 16 }}>
             <View style={styles.search}>
               <Feather name="search" size={18} color={Colors.textMuted} />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search by number, fuel or place"
+                placeholder="Search orders"
                 placeholderTextColor={Colors.textMuted}
                 value={search}
                 onChangeText={setSearch}
                 accessibilityLabel="Search orders"
               />
               {search ? (
-                <Pressable
-                  onPress={() => setSearch("")}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear search"
-                >
+                <Pressable onPress={() => setSearch("")} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search">
                   <Feather name="x" size={18} color={Colors.text} />
                 </Pressable>
               ) : null}
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {FILTERS.map((f) => (
-                <FilterChip
-                  key={f.value}
-                  label={f.label}
-                  active={filter === f.value}
-                  onPress={() => setFilter(f.value)}
-                />
-              ))}
-            </ScrollView>
+            <Segmented options={FILTERS} value={filter} onChange={setFilter} />
           </View>
         }
         ListEmptyComponent={
@@ -154,10 +135,9 @@ export default function OrdersScreen() {
             <SkeletonList />
           ) : (
             <EmptyState
-              truck={!q}
               icon="inbox"
-              title={q ? "No orders match that search" : "No orders here yet"}
-              subtitle={q ? "Try a different word or clear the search." : "Tap New order to get fuel delivered."}
+              title={q ? "No orders match that search" : "No orders here"}
+              subtitle={q ? "Try a different word." : "Tap New to order fuel."}
             />
           )
         }
@@ -168,42 +148,19 @@ export default function OrdersScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  content: { paddingHorizontal: 16 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 4 },
-  title: { fontSize: 28, fontFamily: Fonts.bold, color: Colors.text },
-  newBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    height: 44,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-  },
-  newBtnText: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.onPrimary },
+  content: { padding: 16, paddingBottom: 120 },
   search: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    backgroundColor: Colors.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 14,
-    minHeight: 50,
-  },
-  searchInput: { flex: 1, fontSize: 16, fontFamily: Fonts.regular, color: Colors.text, paddingVertical: 12 },
-  row: {
-    backgroundColor: Colors.card,
-    borderRadius: 18,
-    borderLeftWidth: 4,
-    padding: 16,
     gap: 8,
+    backgroundColor: Colors.card,
+    borderRadius: Radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
+    paddingHorizontal: 12,
+    minHeight: 44,
   },
-  rowTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  rowTitle: { fontSize: 17, fontFamily: Fonts.semibold, color: Colors.text, marginBottom: 3 },
-  small: { flexShrink: 1, fontSize: 14, fontFamily: Fonts.regular, color: Colors.textMuted },
-  meta: { flexDirection: "row", alignItems: "center", gap: 8 },
-  rowBottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 2 },
-  amount: { fontSize: 16, fontFamily: Fonts.bold, color: Colors.text },
+  searchInput: { flex: 1, fontSize: 16, fontFamily: Fonts.regular, color: Colors.text, paddingVertical: 10 },
+  right: { alignItems: "flex-end" },
+  status: { fontSize: 14, fontFamily: Fonts.medium, marginTop: 2 },
 });

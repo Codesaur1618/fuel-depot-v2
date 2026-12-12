@@ -1,40 +1,24 @@
 import { Feather } from "@expo/vector-icons";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import React, { useState } from "react";
-import {
-  Alert,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import { KeyboardSafeModal } from "@/components/KeyboardSafeModal";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BrandLogo } from "@/components/BrandLogo";
+import { KeyboardSafeModal } from "@/components/KeyboardSafeModal";
+import { InfoRow, ListRow, Section, list } from "@/components/ui/List";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
-import Colors from "@/constants/colors";
-import { COMPANY_LEGAL_NAME } from "@/constants/jamaica";
-import { Fonts, display } from "@/constants/type";
-import { useApp, InvoiceStatus, PaymentMethod } from "@/context/AppContext";
+import Colors, { Radius } from "@/constants/colors";
+import { COMPANY_ADDRESS, COMPANY_LEGAL_NAME } from "@/constants/jamaica";
+import { Fonts, litres, money } from "@/constants/type";
+import { InvoiceStatus, PaymentMethod, useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
 
-function formatCurrency(amount: number, currency = "JMD") {
-  return `${currency} ${amount.toLocaleString("en-JM", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
 /** Status always shows its word as well as its colour */
-const STATUS_CONFIG: Record<
-  InvoiceStatus,
-  { label: string; bg: string; text: string; icon: React.ComponentProps<typeof Feather>["name"] }
-> = {
-  paid: { label: "Paid", bg: Colors.primaryTint, text: Colors.primary, icon: "check-circle" },
-  unpaid: { label: "Unpaid", bg: Colors.accent + "1F", text: Colors.accent, icon: "clock" },
-  overdue: { label: "Overdue", bg: Colors.errorTint, text: Colors.error, icon: "alert-triangle" },
-  draft: { label: "Draft", bg: Colors.info + "1F", text: Colors.info, icon: "edit-3" },
-  voided: { label: "Voided", bg: Colors.surface, text: Colors.textMuted, icon: "slash" },
+const STATUS: Record<InvoiceStatus, { label: string; color: string }> = {
+  paid: { label: "Paid", color: Colors.primaryDark },
+  unpaid: { label: "To pay", color: Colors.text },
+  overdue: { label: "Overdue", color: Colors.error },
+  draft: { label: "Draft", color: Colors.textMuted },
+  voided: { label: "Voided", color: Colors.textMuted },
 };
 
 const PAY_METHODS: { value: PaymentMethod; label: string }[] = [
@@ -42,6 +26,14 @@ const PAY_METHODS: { value: PaymentMethod; label: string }[] = [
   { value: "cash", label: "Cash" },
   { value: "cheque", label: "Cheque" },
 ];
+
+const METHOD_TEXT: Record<string, string> = { transfer: "bank transfer", cash: "cash", cheque: "cheque" };
+
+function dayText(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 
 export default function InvoiceDetailScreen() {
   const insets = useSafeAreaInsets();
@@ -60,30 +52,39 @@ export default function InvoiceDetailScreen() {
   if (!invoice) {
     return (
       <View style={styles.notFound}>
-        <Feather name="alert-circle" size={36} color={Colors.textMuted} />
-        <Text style={styles.notFoundText}>Invoice not found</Text>
+        <Feather name="alert-circle" size={32} color={Colors.textMuted} />
+        <Text style={styles.notFoundText}>This bill could not be found.</Text>
       </View>
     );
   }
 
   const staff = user.role === "admin";
-  if (user.role === "customer" && invoice.customerId !== user.id) {
-    return <Redirect href="/" />;
+  if (user.role === "customer" && invoice.customerId !== user.id) return <Redirect href="/" />;
+
+  const shown: InvoiceStatus =
+    invoice.status === "unpaid" && new Date(invoice.dueDate) < new Date() ? "overdue" : invoice.status;
+  const status = STATUS[shown] || STATUS.unpaid;
+  const open = invoice.status === "unpaid" || invoice.status === "overdue";
+  const canMarkPaid = staff && open;
+  const cur = invoice.currency || "JMD";
+
+  let statusDetail = "";
+  if (invoice.status === "paid") {
+    statusDetail = [
+      invoice.paidAt ? `Paid ${dayText(invoice.paidAt)}` : "Paid",
+      invoice.paymentMethod ? `by ${METHOD_TEXT[invoice.paymentMethod] ?? invoice.paymentMethod}` : "",
+      invoice.paymentReference ? `· Ref ${invoice.paymentReference}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  } else if (open) {
+    statusDetail = `Due ${dayText(invoice.dueDate)}`;
+  } else if (invoice.status === "draft") {
+    statusDetail = "Sent once the order is confirmed";
   }
 
-  const displayStatus: InvoiceStatus =
-    invoice.status === "unpaid" && new Date(invoice.dueDate) < new Date()
-      ? "overdue"
-      : invoice.status;
-  const config = STATUS_CONFIG[displayStatus] || STATUS_CONFIG.unpaid;
-  const canMarkPaid =
-    staff && (invoice.status === "unpaid" || invoice.status === "overdue");
-
   const handleMarkPaid = () => {
-    const result = markInvoicePaid(invoice.id, {
-      method,
-      reference: reference.trim() || undefined,
-    });
+    const result = markInvoicePaid(invoice.id, { method, reference: reference.trim() || undefined });
     if (!result.success) {
       Alert.alert("Payment", result.error || "Could not mark paid");
       return;
@@ -98,141 +99,77 @@ export default function InvoiceDetailScreen() {
       contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 40 }]}
       showsVerticalScrollIndicator={false}
     >
-      {/* The printed sheet */}
-      <View style={styles.paper}>
-        {/* Company details and status */}
-        <View style={styles.headerTop}>
-          <View style={styles.brandSection}>
-            <BrandLogo width={48} variant="mark" />
-            <View style={styles.brandText}>
-              <Text style={styles.brandName}>{COMPANY_LEGAL_NAME}</Text>
-              <Text style={styles.brandAddress}>10 Argyle Road, Kingston, JA</Text>
-              <Text style={styles.brandAddress}>
-                TRN: {invoice.trn || businessSettings.trn}
-              </Text>
-            </View>
+      <Section style={{ marginTop: 4 }}>
+        <View style={styles.head}>
+          <View style={styles.headTop}>
+            <Text style={[styles.statusWord, { color: status.color }]}>{status.label}</Text>
+            <Text style={styles.number}>{invoice.invoiceNumber}</Text>
           </View>
-          <View
-            style={[
-              styles.statusStamp,
-              { backgroundColor: config.bg, borderColor: config.text + "40" },
-            ]}
-          >
-            <Feather name={config.icon} size={15} color={config.text} />
-            <Text style={[styles.statusText, { color: config.text }]}>
-              {config.label}
-            </Text>
-          </View>
+          <Text style={styles.total}>
+            {cur} {money(invoice.totalAmount)}
+          </Text>
+          {statusDetail ? (
+            <Text style={[styles.headSub, shown === "overdue" && { color: Colors.error }]}>{statusDetail}</Text>
+          ) : null}
         </View>
+      </Section>
 
-        <View style={styles.divider} />
-
-        {/* Invoice number and dates */}
-        <View style={styles.metaRow}>
-          <Text style={styles.metaLabel}>Invoice no.</Text>
-          <Text style={styles.metaValue}>{invoice.invoiceNumber}</Text>
-        </View>
-        <View style={styles.metaRow}>
-          <Text style={styles.metaLabel}>Date</Text>
-          <Text style={styles.metaValue}>{invoice.date}</Text>
-        </View>
-        <View style={styles.metaRow}>
-          <Text style={styles.metaLabel}>Due date</Text>
-          <Text style={styles.metaValue}>{invoice.dueDate}</Text>
-        </View>
-
-        <View style={styles.divider} />
-
-        {/* Bill to */}
-        <Text style={styles.sectionLabel}>Bill to</Text>
-        <Text style={styles.billToName}>{invoice.billTo}</Text>
-        <Text style={styles.billToTerms}>
-          Terms: Net 7 days from invoice date
-        </Text>
-
-        <View style={styles.divider} />
-
-        {/* Line items */}
-        <View style={styles.itemsHeader}>
-          <Text style={[styles.itemsHeaderText, { flex: 1 }]}>Description</Text>
-          <Text style={[styles.itemsHeaderText, styles.itemsHeaderRight]}>Amount</Text>
-        </View>
+      <Section title="Items">
         {invoice.items.map((item, i) => (
-          <View key={i}>
-            <View style={styles.lineItem}>
-              <View style={styles.lineItemMain}>
-                <Text style={styles.itemDesc} numberOfLines={3}>
-                  {item.description}
-                </Text>
-                <Text style={styles.itemValue}>
-                  Qty {item.quantity.toFixed(2)} × Rate{" "}
-                  {item.rate.toLocaleString("en-JM", {
-                    minimumFractionDigits: 0,
-                    maximumFractionDigits: 0,
-                  })}
-                </Text>
-              </View>
-              <Text style={styles.itemAmount}>
-                {formatCurrency(item.amount, "")}
+          <ListRow key={i} first={i === 0}>
+            <View style={list.rowBody}>
+              <Text style={list.rowTitle}>{item.description.split(" – ")[0]}</Text>
+              <Text style={list.rowSub}>
+                {item.quantity === 1 ? "1" : `${litres(item.quantity)} L`} × {money(item.rate)}
               </Text>
             </View>
-            {i < invoice.items.length - 1 && <View style={styles.itemRowDivider} />}
-          </View>
+            <Text style={list.amount}>{money(item.amount)}</Text>
+          </ListRow>
         ))}
+        <InfoRow label="Subtotal" value={money(invoice.subtotal)} />
+        {(invoice.gctPercent ?? 0) > 0 ? (
+          <InfoRow label={`GCT ${invoice.gctPercent}%`} value={money(invoice.gctAmount ?? 0)} />
+        ) : null}
+        <InfoRow label={`Total ${cur}`} value={money(invoice.totalAmount)} bold />
+      </Section>
 
-        {/* Totals */}
-        <View style={styles.totalsBlock}>
-          <View style={styles.totalRow}>
-            <Text style={styles.totalRowLabel}>Subtotal</Text>
-            <Text style={styles.totalRowValue}>
-              {formatCurrency(invoice.subtotal, invoice.currency)}
-            </Text>
-          </View>
-          {(invoice.gctPercent ?? 0) > 0 ? (
-            <View style={styles.totalRow}>
-              <Text style={styles.totalRowLabel}>
-                GCT ({invoice.gctPercent ?? 0}%)
-              </Text>
-              <Text style={styles.totalRowValue}>
-                {formatCurrency(invoice.gctAmount ?? 0, invoice.currency)}
+      <Section title="Details">
+        <InfoRow first label="Bill to" value={invoice.billTo} />
+        <InfoRow label="Date" value={dayText(invoice.date)} />
+        <InfoRow label="Due" value={dayText(invoice.dueDate)} />
+        <InfoRow label="Terms" value="7 days" />
+        <InfoRow label="From" value={COMPANY_LEGAL_NAME} />
+        <InfoRow label="TRN" value={invoice.trn || businessSettings.trn} />
+      </Section>
+
+      {open && !staff ? (
+        <Section title="How to pay">
+          <ListRow first>
+            <View style={list.rowBody}>
+              <Text style={list.rowTitle}>Bank transfer</Text>
+              <Text style={list.rowSub}>Use {invoice.invoiceNumber} as the reference.</Text>
+            </View>
+          </ListRow>
+          <ListRow>
+            <View style={list.rowBody}>
+              <Text style={list.rowTitle}>Cash or cheque</Text>
+              <Text style={list.rowSub}>
+                Give it to your driver or pay at {COMPANY_ADDRESS.split(",")[0]}. Cheques to {COMPANY_LEGAL_NAME}.
               </Text>
             </View>
-          ) : null}
-          <View style={styles.totalDivider} />
-          <Text style={styles.balanceDueLabel}>
-            {invoice.status === "paid" ? "Total paid" : "Balance due"}
-          </Text>
-          <Text style={styles.balanceDueValue}>
-            {formatCurrency(invoice.totalAmount, invoice.currency)}
-          </Text>
-          {invoice.status === "paid" && invoice.paymentMethod ? (
-            <Text style={styles.paidMeta}>
-              Paid via {invoice.paymentMethod}
-              {invoice.paymentReference ? ` · Ref ${invoice.paymentReference}` : ""}
-            </Text>
-          ) : null}
-        </View>
+          </ListRow>
+        </Section>
+      ) : null}
 
-        {/* Small print */}
-        <View style={styles.legalCard}>
-          <Feather name="info" size={16} color={Colors.textMuted} />
-          <Text style={styles.legalText}>
-            I/We having inspected the products identified above hereby accept(s)
-            possession of same, understanding and agreeing that {COMPANY_LEGAL_NAME}{" "}
-            provides no warranty as to merchantable quality and hereby indemnifies
-            and holds {COMPANY_LEGAL_NAME} harmless from and against any and all
-            loss, liability, cost, claim, damage, expense or demand.
-          </Text>
-        </View>
-      </View>
+      <Text style={styles.legal}>
+        I/We having inspected the products identified above hereby accept(s) possession of same, understanding and
+        agreeing that {COMPANY_LEGAL_NAME} provides no warranty as to merchantable quality and hereby indemnifies and
+        holds {COMPANY_LEGAL_NAME} harmless from and against any and all loss, liability, cost, claim, damage, expense
+        or demand.
+      </Text>
 
       {canMarkPaid ? (
-        <PrimaryButton
-          label="Mark paid"
-          icon="check-circle"
-          onPress={() => setPayOpen(true)}
-          large
-        />
+        <PrimaryButton label="Mark paid" icon="check" onPress={() => setPayOpen(true)} large style={{ marginTop: 24 }} />
       ) : null}
 
       <KeyboardSafeModal visible={payOpen} transparent animationType="slide" onRequestClose={() => setPayOpen(false)}>
@@ -241,43 +178,32 @@ export default function InvoiceDetailScreen() {
             <Text style={styles.sheetTitle}>Record payment</Text>
             <Text style={styles.sheetSub}>How did the customer pay?</Text>
             <View style={styles.methodRow}>
-              {PAY_METHODS.map((m) => (
-                <Pressable
-                  key={m.value}
-                  style={[
-                    styles.methodChip,
-                    method === m.value && styles.methodChipActive,
-                  ]}
-                  onPress={() => setMethod(m.value)}
-                >
-                  <Text
-                    style={[
-                      styles.methodChipText,
-                      method === m.value && { color: Colors.white },
-                    ]}
+              {PAY_METHODS.map((m) => {
+                const on = method === m.value;
+                return (
+                  <Pressable
+                    key={m.value}
+                    style={[styles.methodChip, on && styles.methodChipOn]}
+                    onPress={() => setMethod(m.value)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
                   >
-                    {m.label}
-                  </Text>
-                </Pressable>
-              ))}
+                    <Text style={[styles.methodText, on && { color: Colors.white }]}>{m.label}</Text>
+                  </Pressable>
+                );
+              })}
             </View>
             <Text style={styles.fieldLabel}>Reference (optional)</Text>
             <TextInput
               style={styles.refInput}
               value={reference}
               onChangeText={setReference}
-              placeholder="Transfer ref / cheque no."
+              placeholder="Transfer ref or cheque no."
               placeholderTextColor={Colors.textMuted}
             />
-            <PrimaryButton
-              label="Confirm paid"
-              icon="check-circle"
-              onPress={handleMarkPaid}
-              large
-              style={{ marginTop: 16 }}
-            />
-            <Pressable style={styles.cancelBtn} onPress={() => setPayOpen(false)}>
-              <Text style={styles.cancelBtnText}>Cancel</Text>
+            <PrimaryButton label="Confirm paid" onPress={handleMarkPaid} large style={{ marginTop: 16 }} />
+            <Pressable style={styles.cancelBtn} onPress={() => setPayOpen(false)} accessibilityRole="button">
+              <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </Pressable>
         </Pressable>
@@ -288,260 +214,46 @@ export default function InvoiceDetailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  content: { paddingHorizontal: 16, paddingTop: 16 },
-  notFound: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-  },
-  notFoundText: {
-    color: Colors.textMuted,
-    fontFamily: Fonts.medium,
-    fontSize: 16,
-  },
-  paper: {
-    backgroundColor: Colors.card,
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  headerTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: 12,
-  },
-  brandSection: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    flex: 1,
-  },
-  brandText: { flex: 1 },
-  brandName: {
-    fontSize: 16,
-    fontFamily: Fonts.bold,
-    color: Colors.text,
-  },
-  brandAddress: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-    marginTop: 2,
-  },
-  statusStamp: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  statusText: {
-    fontSize: 15,
-    fontFamily: Fonts.bold,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.divider,
-    marginVertical: 16,
-  },
-  metaRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 4,
-  },
-  metaLabel: {
-    fontSize: 15,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-  },
-  metaValue: {
-    fontSize: 15,
-    color: Colors.text,
-    fontFamily: Fonts.semibold,
-  },
-  sectionLabel: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontFamily: Fonts.semibold,
-    marginBottom: 6,
-  },
-  billToName: {
-    fontSize: 17,
-    fontFamily: Fonts.semibold,
-    color: Colors.text,
-  },
-  billToTerms: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-    marginTop: 4,
-  },
-  itemsHeader: {
-    flexDirection: "row",
-    backgroundColor: Colors.surface,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 4,
-  },
-  itemsHeaderText: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontFamily: Fonts.semibold,
-  },
-  itemsHeaderRight: { textAlign: "right" },
-  lineItem: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-  },
-  lineItemMain: { flex: 1, gap: 4 },
-  itemDesc: {
-    fontSize: 15,
-    color: Colors.text,
-    fontFamily: Fonts.medium,
-    lineHeight: 21,
-  },
-  itemValue: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-  },
-  itemAmount: {
-    fontSize: 15,
-    color: Colors.text,
-    fontFamily: Fonts.semibold,
-    textAlign: "right",
-  },
-  itemRowDivider: { height: 1, backgroundColor: Colors.divider, marginHorizontal: 10 },
-  totalsBlock: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    marginTop: 4,
-    paddingTop: 12,
-  },
-  totalRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 5,
-  },
-  totalRowLabel: {
-    fontSize: 15,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-  },
-  totalRowValue: {
-    fontSize: 15,
-    color: Colors.text,
-    fontFamily: Fonts.medium,
-  },
-  totalDivider: {
-    height: 2,
-    backgroundColor: Colors.text,
-    marginVertical: 12,
-  },
-  balanceDueLabel: {
-    fontSize: 16,
-    fontFamily: Fonts.bold,
-    color: Colors.text,
-    textAlign: "right",
-  },
-  balanceDueValue: {
-    ...display(30),
-    color: Colors.text,
-    textAlign: "right",
-    marginTop: 6,
-  },
-  paidMeta: {
-    marginTop: 8,
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-    textAlign: "right",
-  },
-  legalCard: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    backgroundColor: Colors.surface,
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 20,
-    borderWidth: 1,
-    borderColor: Colors.divider,
-  },
-  legalText: {
-    flex: 1,
-    fontSize: 13,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-    lineHeight: 19,
-  },
-  overlay: {
-    flex: 1,
-    backgroundColor: Colors.ink + "80",
-    justifyContent: "flex-end",
-  },
+  content: { paddingHorizontal: 16, paddingTop: 12 },
+  notFound: { flex: 1, backgroundColor: Colors.background, alignItems: "center", justifyContent: "center", gap: 12 },
+  notFoundText: { color: Colors.textMuted, fontFamily: Fonts.regular, fontSize: 16 },
+
+  head: { padding: 16, gap: 4 },
+  headTop: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 12 },
+  statusWord: { fontSize: 17, fontFamily: Fonts.semibold },
+  number: { fontSize: 15, fontFamily: Fonts.medium, color: Colors.textMuted },
+  total: { fontSize: 28, fontFamily: Fonts.bold, color: Colors.text, fontVariant: ["tabular-nums"], marginTop: 4 },
+  headSub: { fontSize: 15, fontFamily: Fonts.regular, color: Colors.textMuted },
+
+  legal: { fontSize: 12, fontFamily: Fonts.regular, color: Colors.textMuted, lineHeight: 17, marginTop: 24, marginHorizontal: 4 },
+
+  overlay: { flex: 1, backgroundColor: Colors.ink + "80", justifyContent: "flex-end" },
   sheet: {
     backgroundColor: Colors.card,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: Radius.lg,
+    borderTopRightRadius: Radius.lg,
     padding: 20,
     paddingBottom: 36,
   },
-  sheetTitle: {
-    fontSize: 22,
-    fontFamily: Fonts.bold,
-    color: Colors.text,
-  },
-  sheetSub: {
-    fontSize: 15,
-    color: Colors.textMuted,
-    fontFamily: Fonts.regular,
-    marginBottom: 16,
-    marginTop: 4,
-  },
+  sheetTitle: { fontSize: 20, fontFamily: Fonts.semibold, color: Colors.text },
+  sheetSub: { fontSize: 15, color: Colors.textMuted, fontFamily: Fonts.regular, marginTop: 4, marginBottom: 16 },
   methodRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
   methodChip: {
-    paddingHorizontal: 16,
-    minHeight: 48,
+    paddingHorizontal: 14,
+    minHeight: 44,
     justifyContent: "center",
-    borderRadius: 12,
-    borderWidth: 1.5,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.card,
   },
-  methodChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  methodChipText: {
-    fontSize: 15,
-    fontFamily: Fonts.semibold,
-    color: Colors.text,
-  },
-  fieldLabel: {
-    fontSize: 15,
-    fontFamily: Fonts.semibold,
-    color: Colors.text,
-    marginBottom: 8,
-  },
+  methodChipOn: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  methodText: { fontSize: 15, fontFamily: Fonts.medium, color: Colors.text },
+  fieldLabel: { fontSize: 15, fontFamily: Fonts.semibold, color: Colors.textMuted, marginBottom: 8 },
   refInput: {
-    backgroundColor: Colors.card,
-    borderRadius: 12,
-    padding: 14,
-    minHeight: 52,
+    borderRadius: Radius.sm,
+    paddingHorizontal: 14,
+    minHeight: 48,
     color: Colors.text,
     fontFamily: Fonts.regular,
     fontSize: 16,
@@ -549,9 +261,5 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
   },
   cancelBtn: { alignItems: "center", paddingVertical: 16 },
-  cancelBtnText: {
-    fontSize: 16,
-    color: Colors.textMuted,
-    fontFamily: Fonts.semibold,
-  },
+  cancelText: { fontSize: 16, color: Colors.textMuted, fontFamily: Fonts.semibold },
 });
